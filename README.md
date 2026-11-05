@@ -42,15 +42,15 @@ flowchart TD
 
 ## 技术栈
 
-| 层 | 组件 |
-| --- | --- |
-| 后端 | Python 3.14、FastAPI、LangChain、LangGraph |
-| 数据库 | MySQL 8、SQLAlchemy、asyncmy |
-| 检索 | Qdrant、Elasticsearch 8 + IK 中文分词 |
-| Embedding | Hugging Face TEI，配置为 `BAAI/bge-large-zh-v1.5` |
-| 前端 | React 19、TypeScript、Vite 6、Tailwind CSS 3、Lucide |
-| 依赖管理 | uv、pnpm，以及各自锁文件 |
-| 基础设施 | Docker Compose；Kibana 辅助查看 Elasticsearch |
+| 层        | 组件                                                 |
+| --------- | ---------------------------------------------------- |
+| 后端      | Python 3.14、FastAPI、LangChain、LangGraph           |
+| 数据库    | MySQL 8、SQLAlchemy、asyncmy                         |
+| 检索      | Qdrant、Elasticsearch 8 + IK 中文分词                |
+| Embedding | Hugging Face TEI，配置为 `BAAI/bge-large-zh-v1.5`  |
+| 前端      | React 19、TypeScript、Vite 6、Tailwind CSS 3、Lucide |
+| 依赖管理  | uv、pnpm，以及各自锁文件                             |
+| 基础设施  | Docker Compose；Kibana 辅助查看 Elasticsearch        |
 
 ## 项目结构
 
@@ -77,6 +77,47 @@ src/shopkeeper_agent/   打包入口，当前只打印问候语
 
 `docker/elasticsearch/`、`docker/embedding/` 被 Git 忽略，不包含在克隆结果中，需要另外准备。
 
+```
+shopkeeper-agent/
+├── conf/                               # 项目级配置目录
+│   └── meta_config.yaml                 # 配置文件，用于声明待同步的表、字段和指标
+└── app/                                # 后端应用主包
+    ├── conf/                           # 程序内配置结构与配置加载相关代码
+    │   └── meta_config.py              # 定义 meta_config.yaml 在程序里的结构
+    ├── scripts/                        # 脚本入口层，负责接收参数并启动流程
+    │   └── build_meta_knowledge.py     # 同步脚本入口，负责解析参数并调度构建流程
+    ├── services/                       # 业务编排层，负责组织完整构建流程
+    │   └── meta_knowledge_service.py   # 元数据知识库构建的核心业务逻辑
+    ├── models/                         # ORM 模型层，定义元数据库表对应的 SQLAlchemy 模型
+    │   ├── base.py                     # ORM 基类
+    │   ├── table_info.py               # table_info 表对应的 ORM 模型
+    │   ├── column_info.py              # column_info 表对应的 ORM 模型
+    │   ├── metric_info.py              # metric_info 表对应的 ORM 模型
+    │   └── column_metric.py            # column_metric 表对应的 ORM 模型
+    ├── entities/                       # 业务实体层，统一表示表、字段、指标和值
+    │   ├── table_info.py               # 表信息业务实体
+    │   ├── column_info.py              # 字段信息业务实体
+    │   ├── metric_info.py              # 指标信息业务实体
+    │   ├── column_metric.py            # 字段与指标关系业务实体
+    │   └── value_info.py               # 字段取值业务实体
+    └── repositories/                   # 存储访问层，负责和底层存储打交道
+        ├── mysql/                      # MySQL 相关仓储
+        │   ├── meta/                   # 元数据库读写相关仓储
+        │   │   ├── meta_mysql_repository.py      # 负责实现 meta 数据库的读写
+        │   │   └── mappers/            # 业务实体与 ORM 模型之间的转换层
+        │   │       ├── table_info_mapper.py      # table_info ORM 与业务实体转换
+        │   │       ├── column_info_mapper.py     # column_info ORM 与业务实体转换
+        │   │       ├── metric_info_mapper.py     # metric_info ORM 与业务实体转换
+        │   │       └── column_metric_mapper.py   # column_metric ORM 与业务实体转换
+        │   └── dw/                     # 数仓查询相关仓储
+        │       └── dw_mysql_repository.py        # 负责实现 dw 数据库的查询
+        ├── qdrant/                     # Qdrant 向量库相关仓储
+        │   ├── column_qdrant_repository.py       # 负责 column 向量集合的读写
+        │   └── metric_qdrant_repository.py       # 负责 metric 向量集合的读写
+        └── es/                         # Elasticsearch 全文索引相关仓储
+            └── value_es_repository.py            # 负责字段取值全文索引的写入
+```
+
 ## 环境要求
 
 - Git、uv 和 Python 3.14：`.python-version` 指定 3.14，`pyproject.toml` 要求 `>=3.14`。
@@ -102,13 +143,13 @@ uv sync --locked
 
 先核对 [docker/docker-compose.yaml](docker/docker-compose.yaml)：
 
-| 服务 | 主机端口 | 容器端口 | 说明 |
-| --- | --- | --- | --- |
-| MySQL | 3307 | 3306 | 初始化 `meta`、`dw` |
-| Elasticsearch | 9200 | 9200 | 需要自定义镜像和 IK 插件 |
-| Kibana | 5601 | 5601 | 按需运行 |
-| Qdrant | 6333 / 6334 | 6333 / 6334 | HTTP / gRPC |
-| Embedding | 8081 | 80 | CPU TEI，挂载本地模型 |
+| 服务          | 主机端口    | 容器端口    | 说明                     |
+| ------------- | ----------- | ----------- | ------------------------ |
+| MySQL         | 3307        | 3306        | 初始化 `meta`、`dw`  |
+| Elasticsearch | 9200        | 9200        | 需要自定义镜像和 IK 插件 |
+| Kibana        | 5601        | 5601        | 按需运行                 |
+| Qdrant        | 6333 / 6334 | 6333 / 6334 | HTTP / gRPC              |
+| Embedding     | 8081        | 80          | CPU TEI，挂载本地模型    |
 
 启动前补齐两项资源：
 
