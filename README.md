@@ -69,13 +69,16 @@ app/
 └── services/           构建和查询服务
 conf/                   app_config.yaml、meta_config.yaml
 docker/                 Compose、MySQL 初始化 SQL
+docs/learning/          自学讲义、启动与验收手册、离线实验脚本
 frontend/               React 问数界面
 prompts/                召回、过滤、生成和修正提示词
+tests/                  单元测试
 main.py                 FastAPI 入口 main:app
 src/shopkeeper_agent/   打包入口，当前只打印问候语
+AGENTS.md / PROMPT.md   学习协作规范与课程指令
 ```
 
-`docker/elasticsearch/`、`docker/embedding/` 被 Git 忽略，不包含在克隆结果中，需要另外准备。
+`.env`、`logs/`、`docker/elasticsearch/`、`docker/embedding/` 被 `.gitignore` 忽略，不包含在克隆结果中，需要在新电脑上另外准备。
 
 ```
 shopkeeper-agent/
@@ -151,10 +154,45 @@ uv sync --locked
 | Qdrant        | 6333 / 6334 | 6333 / 6334 | HTTP / gRPC              |
 | Embedding     | 8081        | 80          | CPU TEI，挂载本地模型    |
 
-启动前补齐两项资源：
+启动前补齐两项被 Git 忽略的资源：
 
-1. 准备 `docker-elasticsearch:latest` 镜像，或调整 Compose 镜像名称。镜像必须包含与 ES 版本匹配的 IK 插件，索引使用 `ik_max_word`；Kibana 配置为 8.19.10，ES 版本也需对齐。仓库没有提供镜像构建文件。
-2. 将完整的 `BAAI/bge-large-zh-v1.5` 模型放入 `docker/embedding/bge-large-zh-v1.5/`，与挂载路径对应。向量维度配置为 1024，必须与实际模型一致。
+1. **构建 `docker-elasticsearch:latest` 镜像（含 IK 分词插件 `8.19.10`）**：
+   - 将与 ES 版本对齐的 `elasticsearch-analysis-ik-8.19.10.zip`（可从 `infinilabs/analysis-ik` Releases `v8.19.10` 下载）放到 `docker/elasticsearch/plugins/elasticsearch-analysis-ik-8.19.10.zip`，或直接从原电脑拷贝整个 `docker/elasticsearch/` 目录。
+   - 在 `docker/elasticsearch/Dockerfile` 中写入（已有则复用）：
+
+     ```dockerfile
+     FROM elasticsearch:8.19.10
+
+     USER root
+
+     COPY plugins/elasticsearch-analysis-ik-8.19.10.zip /tmp/
+
+     RUN /usr/share/elasticsearch/bin/elasticsearch-plugin install --batch \
+         file:///tmp/elasticsearch-analysis-ik-8.19.10.zip
+
+     RUN chown -R elasticsearch:elasticsearch /usr/share/elasticsearch/plugins
+
+     USER elasticsearch
+     ```
+
+   - 在仓库根目录执行构建：
+
+     ```powershell
+     docker build -t docker-elasticsearch:latest docker/elasticsearch
+     ```
+
+   - 索引使用 `ik_max_word`；Kibana 配置为 `8.19.10`，ES 版本需保持对齐。
+
+2. **下载本地 Embedding 模型 `BAAI/bge-large-zh-v1.5`**：
+   - 直接从原电脑拷贝 `docker/embedding/bge-large-zh-v1.5/`，或在仓库根目录使用项目锁定的 `huggingface-hub` CLI 下载：
+
+     ```powershell
+     # 如需国内镜像加速，可先设置：
+     # $env:HF_ENDPOINT = "https://hf-mirror.com"
+     uv run --locked hf download BAAI/bge-large-zh-v1.5 --local-dir docker/embedding/bge-large-zh-v1.5
+     ```
+
+   - 向量维度配置为 `1024`，必须与实际模型一致，目录路径需与 Compose 挂载路径对应。
 
 准备好后执行：
 
@@ -165,7 +203,7 @@ docker compose -f docker/docker-compose.yaml ps
 
 MySQL 初始化 SQL 只在新数据卷首次初始化时执行，现有卷不会自动重新导入。`docker/mysql/*.sql` 含建库和删表语句，重新执行前确认数据用途。
 
-**端口需要调整：**应用配置目前连接 MySQL 3306。使用这份 Compose 并在主机运行后端时，把 `db_meta.port`、`db_dw.port` 都改为 **3307**，并让用户、密码和授权与初始化脚本一致。
+**端口说明：**[conf/app_config.yaml](conf/app_config.yaml) 当前已将 `db_meta.port`、`db_dw.port` 设为 **3307**，与 Compose 主机端口映射一致；仅在连接其他 MySQL 实例或修改端口映射时需要同步调整。
 
 ### 3. 配置模型与服务
 
@@ -175,18 +213,25 @@ MySQL 初始化 SQL 只在新数据卷首次初始化时执行，现有卷不会
 - `qdrant`：地址、端口、向量维度。
 - `embedding`：TEI 地址和端口；实际模型由服务端加载。
 - `es`：服务地址；取值仓储使用固定索引 `value_index`，不采用配置中的 `es.index_name`。
-- `llm`：模型名、API Key、Base URL。当前模型名和代理地址是已有配置，不代表已验证的服务。
+- `llm`：包含 `model_provider`、`model_name`、`api_key`、`base_url` 四个字段（定义见 [app/conf/app_config.py](app/conf/app_config.py)）。当前 `conf/app_config.yaml` 默认为 `model_provider: deepseek`、`model_name: deepseek-flash`、`api_key: ""`、`base_url: https://api.deepseek.com/`。调用真实 API 前，请核对 `llm.model_name` 是否为服务商当前可用模型名（如 `deepseek-chat`）。
 
-加载器读取根目录 `.env`，但只有 YAML 使用 `${oc.env:变量名}` 才会引用它。仅新增 `.env` 不会覆盖写死的值。例如在本地修改：
+[app/conf/app_config.py](app/conf/app_config.py) 会自动加载根目录 `.env`，且 [app/agent/llm.py](app/agent/llm.py) 在 `llm.api_key` 为空时会回退读取环境变量 `DEEPSEEK_API_KEY`。因此沿用默认 DeepSeek 配置时，**只需在项目根目录新建 `.env`**：
+
+```dotenv
+DEEPSEEK_API_KEY=<你的密钥>
+```
+
+如需通过 `.env` 切换其他模型服务商，也可在 `conf/app_config.yaml` 中使用 `${oc.env:变量名}` 引用自定义环境变量，例如：
 
 ```yaml
 llm:
+  model_provider: ${oc.env:LLM_PROVIDER}
   model_name: ${oc.env:LLM_MODEL}
   api_key: ${oc.env:LLM_API_KEY}
   base_url: ${oc.env:LLM_BASE_URL}
 ```
 
-再设置相应环境变量或 `.env`，填入服务商实际值。根目录 `.gitignore` 当前未忽略 `.env` 和 `logs/`，使用时先补充忽略规则。现有 MySQL 凭据是开发示例，连接真实数据需单独配置。
+`.gitignore` 已忽略 `.env` 和 `logs/`，请勿把真实 API Key 硬编码写入 `conf/app_config.yaml`。现有 MySQL 凭据是开发示例，连接真实数据需单独配置。
 
 ### 4. 构建元数据知识库
 
@@ -258,6 +303,25 @@ data: {"type":"error","message":"错误原因"}
 
 当前 SSE 不返回生成的 SQL 文本，SQL 和结果记录在后端日志中。
 
+## 自学材料、离线实验与测试
+
+仓库内置了配套的 12 课自学资料与离线实验脚本，适合在另一台电脑上边搭环境边跟学：
+
+- [docs/learning/MISSION.md](docs/learning/MISSION.md)：学习目标与达成标准。
+- [docs/learning/lessons/index.html](docs/learning/lessons/index.html)：12 课自学讲义，用本地浏览器直接打开即可，不依赖后端和 Docker。
+- [docs/learning/index.html](docs/learning/index.html)：启动与验收手册（页面勾选状态保存在浏览器 `localStorage` 中，跨机不随 Git 同步）。
+- [docs/learning/README.md](docs/learning/README.md)：离线实验与评分脚本说明，无需 Docker 和 LLM 密钥即可运行，例如：
+
+```powershell
+uv run --locked python docs/learning/lab.py sales
+```
+
+运行项目单元测试（当前包含 [tests/test_embedding_client_manager.py](tests/test_embedding_client_manager.py)，使用本地模拟 HTTP 服务，不依赖外部容器）：
+
+```powershell
+uv run --locked python -m unittest discover -s tests -v
+```
+
 ## 构建与部署
 
 ```bash
@@ -281,13 +345,16 @@ pnpm preview
 
 ## 验证记录
 
-本次文档更新（2026-10-13）：
+本次文档更新（2026-12-31）：
 
-- 66 个 Python 源码文件通过语法检查。
-- Compose 配置可解析出 5 个服务。
-- Node.js 24.12.0、pnpm 11.25.0 下，批准 `esbuild` 后前端 TypeScript 检查和生产构建通过；声明的 pnpm 10.33.0 未单独验证。
-- 已找到 Python 3.14，`uv sync --locked` 因下载构建依赖 `uv-build` 超时而失败，后端完整依赖安装及应用导入尚未验证。
-- 未启动外部服务、未调用收费 LLM、未执行真实端到端问数；语法检查和前端构建不代表查询结果正确。
+- `uv run --locked python -m unittest discover -s tests -v` 通过（1 个用例：[tests/test_embedding_client_manager.py](tests/test_embedding_client_manager.py)）。
+- `uv run --locked hf download --help` 已确认可用（基于锁定的 `huggingface-hub 1.33.0`）。
+- 本次文档更新未重跑 Docker Compose 服务启动、知识库构建或真实收费 LLM 端到端问数；在新电脑补齐 Docker 资源与 `.env` 后需自行完成端到端验收。
+
+历史记录（2026-10-13）：
+
+- 当时 66 个 Python 源码文件通过语法检查，Compose 配置解析出 5 个服务，Node.js 24.12.0 / pnpm 11.25.0 下批准 `esbuild` 后前端 TypeScript 检查与生产构建通过（声明的 pnpm 10.33.0 未单独验证）。
+- 当时记录的 `uv sync --locked` 超时及未忽略 `.env` / `logs/` 问题已随后续环境同步与 `.gitignore` 更新变化。
 
 ## 参与开发
 
