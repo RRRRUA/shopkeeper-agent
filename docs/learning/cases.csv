@@ -1,0 +1,13 @@
+id,split,question,sql
+A1,dev,华北平均每笔订单金额？,"SELECT ROUND(AVG(o.order_amount),2) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华北'"
+A2,dev,华东2025 年 1 月平均订单金额？,"SELECT ROUND(AVG(o.order_amount),2) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华东' AND o.date_id >= 20250101 AND o.date_id < 20250201"
+A3,dev,华南2025 年 2 月平均每单花多少钱？,"SELECT ROUND(AVG(o.order_amount),2) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华南' AND o.date_id >= 20250201 AND o.date_id < 20250301"
+A4,dev,华中AOV 是多少？,"SELECT ROUND(AVG(o.order_amount),2) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华中'"
+A5,holdout,西南2025 年 3 月平均订单金额？,"SELECT ROUND(AVG(o.order_amount),2) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='西南' AND o.date_id >= 20250301 AND o.date_id < 20250401"
+A6,holdout,华北2025 年 2 月平均每笔订单金额？,"SELECT ROUND(AVG(o.order_amount),2) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华北' AND o.date_id >= 20250201 AND o.date_id < 20250301"
+C1,dev,华北销售总额？,"SELECT SUM(o.order_amount) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华北'"
+C2,dev,华东2025 年 1 月售出多少件商品？,"SELECT SUM(o.order_quantity) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华东' AND o.date_id >= 20250101 AND o.date_id < 20250201"
+C3,dev,华南2025 年 2 月订单数？,"SELECT COUNT(*) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华南' AND o.date_id >= 20250201 AND o.date_id < 20250301"
+C4,dev,华中销售总额？,"SELECT SUM(o.order_amount) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华中'"
+C5,holdout,西南2025 年 3 月订单笔数？,"SELECT COUNT(*) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='西南' AND o.date_id >= 20250301 AND o.date_id < 20250401"
+C6,holdout,华北2025 年 2 月商品销售件数？,"SELECT SUM(o.order_quantity) FROM fact_order o JOIN dim_region r ON o.region_id=r.region_id WHERE r.region_name='华北' AND o.date_id >= 20250201 AND o.date_id < 20250301"

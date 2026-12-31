@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shopkeeper Agent · 从启动到实习面试</title>
+<style>
+:root{--ink:#142e36;--muted:#50666a;--green:#066b5b;--line:#d7e1de;--paper:#f7f8f4;--tint:#e1f1eb}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.8 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main,nav{width:min(100% - 36px,1000px);margin:auto}
+nav,nav div,.row{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+nav{padding:18px 0;border-bottom:1px solid var(--line);font-size:14px}
+nav b{letter-spacing:1px}a{color:var(--green);text-underline-offset:4px}nav a{text-decoration:none;font-weight:600}
+h1,h2,h3,p{margin:0 0 .65em}h1{font-size:clamp(32px,5vw,52px);line-height:1.3;letter-spacing:-1px}h2{font-size:28px;line-height:1.4}h3{font-size:19px}
+header{padding:48px 0 25px}small,.muted,footer{color:var(--muted);font-size:14px}
+.kicker,summary b{color:var(--green);font:700 14px/1.7 Consolas,monospace;letter-spacing:1.2px}
+.kicker{margin-bottom:10px}
+section{padding:32px 0;border-top:1px solid var(--line)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:22px 0}
+article,details{background:white;border:1px solid var(--line);border-radius:12px;min-width:0}
+article{padding:22px}article p:last-child,.body p:last-child{margin-bottom:0}
+.trace{font-weight:700;color:var(--green)}
+details{margin:10px 0;overflow:hidden}summary{padding:15px 20px;font-weight:700;cursor:pointer}summary::marker{color:var(--green)}summary b{margin:0 10px 0 5px}
+summary:hover,details[open] summary{background:var(--tint)}.body{padding:18px 22px;overflow-wrap:anywhere}
+code,pre{font: .91em/1.7 Consolas,monospace}code{background:#edf2f1;padding:2px 4px;border-radius:4px;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#15333c;color:#f1faf8;padding:18px;margin:10px 0 16px;border-radius:9px}
+button{cursor:pointer;font-weight:600;font-size:14px;line-height:1.5;font-family:inherit;padding:7px 14px;color:var(--green);background:#fff;border:1px solid #9dbfb8;border-radius:8px}
+button:hover,button[aria-pressed=true]{background:var(--green);color:white}
+.call{padding:15px 18px;background:#fff2d9;border-left:4px solid #d89739;border-radius:5px;margin:14px 0}
+#quiz{background:var(--tint);padding:22px;border-radius:12px;margin:15px 0 0}
+#quiz button{margin:3px}#answer{min-height:1.8em;margin:.6em 0 0}li{margin:6px 0}
+label{cursor:pointer;color:var(--green);font-weight:600;font-size:14px}input{accent-color:var(--green);width:16px;height:16px;vertical-align:middle}
+progress{width:130px;accent-color:var(--green);vertical-align:middle}
+.lesson .body p{margin-bottom:6px}.lesson a{font:14px Consolas,monospace}
+.open-book{display:inline-flex;padding:10px 18px;align-items:center;gap:14px;border-radius:8px;background:var(--green);color:white;font-weight:bold;text-decoration:none}
+.open-book:hover{background:var(--ink)}.shelf{display:flex;gap:15px;align-items:center;flex-wrap:wrap;margin:20px 0}
+.lesson .read{display:inline-block;font-family:inherit;font-size:15px;line-height:1.6;font-weight:bold;margin:8px 22px 8px 0}
+footer{padding:18px 0 45px;border-top:1px solid var(--line)}
+@media(max-width:680px){.pair{grid-template-columns:1fr}header{padding-top:28px}nav,nav div{gap:12px}.body,article,summary{padding:14px}h2{font-size:24px}summary b{margin:0 4px}body{font-size:15px}}
+@media print{details>*{display:block!important}details,article{break-inside:avoid}button,nav{display:none}pre{background:white;color:black}}
+</style>
+<nav><b>SHOPKEEPER / 学习手册</b><div><a href="lessons/index.html#01">自学讲义</a><a href="#start">本机启动</a><a href="#plan">课程与验收</a><a href="#work">个人项目</a></div></nav>
+<main>
+<header>
+<div class="kicker">TEXT-TO-SQL　 /　AI 应用开发 · Python 后端</div>
+<h1>华北地区的销售总额是多少？</h1>
+<p>运营同学只输入一句中文。你的目标是能告诉他系统查了什么、为什么这样查，以及这个数字能不能信。</p>
+<div class="shelf"><a class="open-book" id="open-book" href="lessons/index.html#01">打开第 01 课　→</a><a href="#plan">选课与自测</a><a href="README.md">实验指南</a></div>
+<p class="muted">12 课讲义可离线阅读。没有启动 Docker 时，也可以用项目虚拟环境练习 SQL、追踪工作流和检查事件。实验中的模型回答与检索命中由脚本固定。</p>
+<div class="pair">
+<article><h3>① 提问之前，准备知识库</h3><p class="trace">业务配置 + 数仓 → 元数据和检索索引</p><p>提前告诉系统“销售额”对应哪个字段、哪些字段里出现过“华北”。MySQL 的 <code>meta</code> 库存结构和业务含义，Qdrant 帮忙找语义相关的字段与指标，Elasticsearch 帮忙找具体取值。</p></article>
+<article><h3>② 每次提问，查出结果</h3><p class="trace">中文问题 → 检索 → 生成 SQL → 查数仓</p><p>LangGraph 安排各步执行，模型根据查到的线索写 SQL。MySQL 的 <code>dw</code> 库保存订单，负责算出金额。FastAPI 把进度和结果逐条传给网页。</p></article>
+</div>
+<p class="muted">这份 Compose 用一个 MySQL 实例承载两个逻辑库。模型能写出可执行的 SQL，仍可能选错字段。第一课就从验证这个区别开始。</p>
+</header>
+<section id="start">
+<div class="kicker">01 / WINDOWS POWERSHELL</div>
+<h2>先打开页面，再跑通问数</h2>
+<p>在 VS Code 打开 <code>D:\shopkeeper-agent</code>，点「终端 → 新建终端」。每个命令框都可以复制。逐段执行，遇到报错先停在当前步骤。后端和前端各用一个终端。</p>
+<details open><summary><b>A</b> 先看界面和接口文档 · 暂时不用发送问题</summary><div class="body">
+<p><strong>终端 1 · 后端。</strong> 用 uv 按锁文件准备 Python 环境，然后让 Uvicorn 加载 <code>main.py</code> 里的 <code>app</code>。本机已通过依赖检查，日常可跳过第二行。</p>
+<pre>Set-Location D:\shopkeeper-agent
+uv sync --locked
+uv run --locked python -m uvicorn main:app --host 127.0.0.1 --port 8000</pre>
+<p>等到出现 Application startup complete。打开 <a href="http://127.0.0.1:8000/docs">接口文档</a>，确认有 <code>POST /api/query</code>。冷启动可能较慢。Docker 未就绪时可能提示无法获取 Qdrant 版本。保留终端。</p>
+<p><strong>终端 2 · 前端。</strong> 本机已装好依赖。npm 这里只负责运行 package.json 中的 dev 脚本。</p>
+<pre>Set-Location D:\shopkeeper-agent\frontend
+npm.cmd run dev -- --host 127.0.0.1</pre>
+<p>打开 <a href="http://127.0.0.1:5173">问数页面</a>，若端口被占用，以终端的 Local 地址为准。看到输入框就完成了第一步。Vite 把 <code>/api</code> 请求转发到后端 8000。</p>
+<p class="muted">换电脑或缺少 node_modules 时，在 frontend 用项目声明的 pnpm 10.33.0 执行 <code>pnpm install --frozen-lockfile</code>。本机 pnpm 11 报 esbuild 安装脚本待批准，现有依赖已通过 npm.cmd run build 和 Vite 首页检查。无需重复安装。<a href="../../frontend/package.json">前端命令</a> · <a href="https://docs.astral.sh/uv/concepts/projects/sync/">uv</a> · <a href="https://fastapi.tiangolo.com/tutorial/first-steps/">FastAPI</a></p>
+</div></details>
+<details><summary><b>B</b> 打开 Docker Desktop，启动 4 个基础服务</summary><div class="body">
+<p>从开始菜单打开 Docker Desktop，等待引擎就绪。另开终端 3，后面的 B、C、D 都在项目根目录执行。仅用于可信本地演示环境，Compose 会映射多个端口，ES 关闭了认证。</p>
+<pre>Set-Location D:\shopkeeper-agent
+docker info --format '{{.ServerVersion}}'
+docker image inspect docker-elasticsearch:latest --format '{{.Id}}'</pre>
+<p>第一条 Docker 命令必须返回版本号。出现 <code>dockerDesktopLinuxEngine</code> 连接错误时，先等引擎启动。如果第二条提示 No such image，才用本机已有的 Dockerfile 和 IK 中文分词插件构建镜像。</p>
+<pre>docker build -t docker-elasticsearch:latest .\docker\elasticsearch</pre>
+<p>镜像就绪后启动服务。可视化工具 Kibana 是选学项。</p>
+<pre>docker compose -f .\docker\docker-compose.yaml up -d mysql elasticsearch qdrant embedding
+docker compose -f .\docker\docker-compose.yaml ps
+curl.exe -fsS http://127.0.0.1:9200/_cat/plugins
+curl.exe -fsS http://127.0.0.1:6333/collections
+curl.exe -fsS http://127.0.0.1:8081/info</pre>
+<p>检查 4 个服务在运行、ES 有 IK、Qdrant 返回集合列表、向量服务返回模型信息。若刚启动连接失败，等待加载，再查日志。</p>
+<pre>docker compose -f .\docker\docker-compose.yaml logs --tail 40 mysql elasticsearch qdrant embedding</pre>
+<p>本机已有 BGE 模型文件。可额外执行 <code>uv run --locked python -m app.clients.embedding_client_manager</code>，验证本地向量服务能返回 3 个数值样本。<a href="../../docker/docker-compose.yaml">Compose 配置</a> · <a href="https://docs.docker.com/reference/cli/docker/compose/up/">启动命令说明</a></p>
+</div></details>
+<details><summary><b>C</b> 判断知识库是否已有数据 · 每次启动都先看这里</summary><div class="body">
+<p>本机两个数据库连接均已使用主机端口 3307。下面在 MySQL 容器内执行只读查询，提示密码时输入本地配置中 db_meta 对应的密码。不要把密码贴到聊天里。</p>
+<pre>docker compose -f .\docker\docker-compose.yaml exec mysql mysql -u didilili -p -e "SELECT (SELECT COUNT(*) FROM dw.fact_order) AS orders_n, (SELECT COUNT(*) FROM meta.table_info) AS tables_n, (SELECT COUNT(*) FROM meta.column_info) AS cols_n, (SELECT COUNT(*) FROM meta.metric_info) AS metrics_n, (SELECT COUNT(*) FROM meta.column_metric) AS links_n;"
+curl.exe -fsS http://127.0.0.1:6333/collections
+curl.exe -fsS "http://127.0.0.1:9200/_cat/indices/value_index?v"</pre>
+<p>首次没有 value_index 时出现 404 很常见。根据结果选择下一步。</p>
+<ul><li><strong>首次空库</strong>　演示订单 115 条，后四项均为 0，两个目标向量集合和 ES 目标索引都不存在或为空。进入 D。</li>
+<li><strong>已经构建</strong>　原始配置下依次为 115、5、24、2、2。用 D 末尾命令确认两个集合和 ES 索引有数据，再去 E。</li>
+<li><strong>部分写入或缺表</strong>　先核对日志、容器和数据卷。若 MySQL 有元数据但索引缺失，可能是上次构建中断。此时暂停构建，保留数据，针对缺失阶段排查。</li></ul>
+<p class="call">初始化 SQL 只在首次初始化空数据卷时生效，脚本含删表操作。不要为排错重放 SQL 或删除已有卷。</p>
+</div></details>
+<details><summary><b>D</b> 仅首次空库执行 · 建立检索索引</summary><div class="body">
+<p>先确认 B、C 的检查通过。以下命令会写入数据。MySQL 分段提交，Qdrant 使用随机 ID，整条流程中途失败后直接重跑可能冲突或重复。</p>
+<pre>uv run --locked python -m app.scripts.build_meta_knowledge --conf conf/meta_config.yaml</pre>
+<p>完成后重查 C 的计数，再看向量集合的 <code>points_count</code> 和 ES 的 <code>count</code>。</p>
+<pre>curl.exe -fsS http://127.0.0.1:6333/collections/column_info_collection
+curl.exe -fsS http://127.0.0.1:6333/collections/metric_info_collection
+curl.exe -fsS http://127.0.0.1:9200/value_index/_count</pre>
+<p>按当前配置推算，一次完整构建产生 98 个字段向量点、8 个指标向量点，ES 应有取值记录。名字、描述、每个别名都各建一个点。可对照 <a href="../../app/services/meta_knowledge_service.py">构建服务</a> 核查。</p>
+</div></details>
+<details><summary><b>E</b> 发出第一个问题，独立验算</summary><div class="body">
+<p>先确认根目录 <code>.env</code> 配有可用的 <code>DEEPSEEK_API_KEY</code>，服务地址、账号和模型名相符。本机已检测到非空配置，模型权限尚未验证。配置改动后重启后端。问数会调用外部模型，可能计费并发送部分示例数据。只用演示库，真实数据需先做好权限与脱敏。</p>
+<p>在前端发送「统计华北地区的销售总额」。观察进度和结果表，查看后端终端生成的 SQL。对原始演示数据，预期为 <strong>41,099.50 元</strong>。在终端 3 独立核算当前数据库的结果。</p>
+<pre>docker compose -f .\docker\docker-compose.yaml exec mysql mysql --default-character-set=utf8mb4 -u didilili -p -e "SELECT COUNT(*) AS orders_n, SUM(o.order_amount) AS gmv FROM dw.fact_order o JOIN dw.dim_region r ON o.region_id = r.region_id WHERE r.region_name = '华北';"</pre>
+<p>参考值由仓库 <a href="../../docker/mysql/dw.sql">dw.sql</a> 的 INSERT 数据在内存中独立计算。若本机数据已改，优先比较同库 SQL。只看网页返回 200 还不够，在浏览器 F12 → 网络 → query → 响应中确认最后收到 result，遇到 error 记录失败步骤。</p>
+<p><strong>下次启动</strong>　打开 Docker Desktop，执行 B 的 up 和检查，确认 C 已有数据，再开 A 的两个终端。结束时分别按 Ctrl+C。需要停止这四个服务时，回到项目根目录执行下方命令，保留数据卷。<a href="https://docs.docker.com/reference/cli/docker/compose/stop/">Compose 停止说明</a></p>
+<pre>docker compose -f .\docker\docker-compose.yaml stop mysql elasticsearch qdrant embedding</pre>
+</div></details>
+<div id="quiz"><h3>试一题 · 不需要启动 Docker</h3>
+<p>已按地区关联并筛选了华北。想知道一共卖了多少钱，应该选哪一列、怎么算？</p>
+<button data-key="0">COUNT(*)</button><button data-key="1">SUM(order_quantity)</button><button data-key="2">SUM(order_amount)</button>
+<p aria-live="polite" id="answer">选一个表达式，看看它在这份演示数据中会得到什么。</p></div>
+</section>
+<section id="plan">
+<div class="kicker">02 / 学习路线</div>
+<div class="row"><h2>从能运行到能改进</h2><div><progress id="bar" max="12" value="0"></progress>　<span id="count">0 / 12</span></div></div>
+<p>展开任意一课，点“阅读讲义”查看原理、代码、实验与回忆题。能独立完成练习并解释原因时再勾选。外部教程第七章的元数据内容对应这里的第 05 课。</p>
+<div id="lessons"></div>
+<small id="save">进度保存在当前浏览器本地。换浏览器或移动文件后可能需要重新勾选。</small>
+</section>
+<section id="work">
+<div class="kicker">03 / 实习准备</div>
+<h2>从一个可复现的问题做出个人贡献</h2>
+<p>推荐先研究 <a href="../../conf/meta_config.yaml">AOV 的字段依赖</a>。配置里写着“平均订单金额”，关联的却是商品购买数量。这个矛盾值得验证，模型也可能通过其他检索线索找到金额字段。</p>
+<ol>
+<li><strong>定义口径。</strong> 当前样例一行一笔订单。华北 19 笔合计 41,099.50 元，平均每笔约 2,163.13 元。思考换成订单明细表后，为什么要先按订单汇总。</li>
+<li><strong>建立基线。</strong> 准备 6 道平均订单金额问题和 6 道总额、件数、订单数对照题，覆盖不同地区和月份。每题写参考 SQL。预留几道不参与调试。</li>
+<li><strong>只改变一个因素。</strong> 用隔离测试数据或模拟检索结果，对比 AOV 关联数量和金额时的上下文。做端到端对比时，需在独立测试环境同步相应元数据与索引，固定题目、数据、模型、提示词和重复次数。只改 YAML 不会更新已写入的索引。</li>
+<li><strong>解释结果。</strong> 逐题留下命中字段、生成 SQL、是否执行、金额是否正确和耗时。分别报告正确题数与总题数，失败也进分母。结果没提升时，检查金额字段是否已从另一路召回，写清可以确认的结论。</li>
+</ol>
+<article><h3>可以交给面试官看的材料</h3><p>一张架构图、一段演示、一组可复验的测试和一份个人代码差异。先交代项目来源，再讲你发现的问题、改动依据和局限。</p><p><strong>完成实验后再填入简历</strong>　基于 Shopkeeper Agent 复现电商自然语言问数流程，针对 [具体错误] 实现 [个人改动]。在 [题数与数据范围] 上，结果正确题数由 [实测] 变为 [实测]，保留 [失败案例与边界]。</p></article>
+<p class="muted">当前实现为单次提问、预定义工作流。修正只尝试一次，之后直接执行。前端能展示聊天记录，后端每次只接收本次 query。介绍时区分已有功能、自己完成的改动和未来计划。</p>
+</section>
+<footer><a href="MISSION.md">学习目标</a>　·　<a href="RESOURCES.md">源码与文档索引</a>　·　<a href="../../README.md">仓库 README</a>　·　<a href="#start">回到启动步骤 ↑</a></footer>
+</main>
+<script>
+const lessons=[
+["启动与排错","终端、进程、端口、uv、Docker Compose、Vite","docker/docker-compose.yaml","从空白终端打开界面，画出浏览器 5173 → API 8000 → 各依赖的连接图。","为什么页面能打开，点发送却可能失败？"],
+["先用 SQL 回答业务问题","MySQL、事实表与维度表、主外键、JOIN、聚合","docker/mysql/dw.sql","手写华北销售总额，再改为按地区统计订单数、件数和金额。","为什么关联条件写错，SQL 仍可能运行成功？"],
+["读懂这份 Python 代码","模块、类型注解、数据类、异步函数、上下文管理器、Git diff","app/scripts/build_meta_knowledge.py","沿 main 入口找到 build，标出谁建连接、谁做业务、谁管理资源。对不熟悉的语法逐个做小例子。","await 和 async with 分别解决什么问题？"],
+["跟踪一次 HTTP 请求","FastAPI、Pydantic、依赖注入、生命周期、路由与服务层","app/api/routers/query_router.py","从 main.py 追到 QueryService.query，比较发送空对象与有效请求的路径。","为什么客户端在启动时创建，而一次请求还需要自己的数据库会话？"],
+["配置怎样变成知识库","YAML、OmegaConf、实体、Mapper、SQLAlchemy、事务和仓储","app/services/meta_knowledge_service.py","跟踪 dim_region.region_name，从配置到 ColumnInfo、元数据库记录和取值索引。","Mapper 转换完成后，什么时候数据才真正提交？"],
+["为什么用三路检索","jieba、关键词扩展、BGE 向量、Qdrant、Elasticsearch 与 IK","app/agent/nodes/recall_value.py","对照 recall_column、recall_metric、recall_value，分别预测“销售额、GMV、华北”会命中什么，再查实际输出。","把 region_name 的 sync 改为 false，哪些检索能力仍然可能保留？"],
+["工作流怎样并行和分支","LangGraph、State、Context、并行与汇合、条件边","app/agent/graph.py","手绘 12 个业务节点。区分节点更新的数据与可复用的外部工具，指出两处并行。","校验节点返回 error 时，下一步由谁决定？为什么用固定流程？"],
+["从检索结果补出联表条件","字段去重、指标依赖、补主外键、候选过滤、提示词上下文","app/agent/nodes/merge_retrieved_info.py","画出“华北”如何回到 region_name，再找出两张表各自的 region_id。","用户没说 region_id，模型从哪里知道要用它？"],
+["模型如何写 SQL 和修错","LangChain、Prompt、输出解析、EXPLAIN、只读权限","app/agent/nodes/validate_sql.py","对照 generate_sql.prompt 和 correct_sql.py，设计一条字段不存在的 SQL 和一条算错口径的 SQL。","哪些错误能触发修正？修正后是否再次校验？"],
+["网页为什么能逐步显示进度","异步生成器、SSE、fetch、React、TypeScript、Vite 代理","frontend/src/lib/agentApi.ts","从节点 writer 追到 QueryService、浏览器响应和结果表，找一次 progress、result 或 error。","为什么 HTTP 200 仍可能收到 error？关闭网页能否保证数据库停查？"],
+["测试与可靠性","单元测试、模拟服务、日志、回归集、部分写入和幂等性","tests/test_embedding_client_manager.py","运行 uv run --locked python -m unittest discover -s tests -v，解释模拟服务覆盖什么。再设计生成 SQL 可执行但结果错误的用例。","构建一半失败，怎么知道该从哪一步恢复？"],
+["独立改造与模拟面试","对照实验、结果正确率、耗时、失败归因、项目表达","conf/meta_config.yaml","完成下方 AOV 实验或另选一个问题。准备代码差异和 90 秒项目介绍。","如果改完后正确率不变，你能拿什么证据说明原因？"]
+]
+const box=document.getElementById('lessons'), key='shopkeeper-learning-v1'
+try{
+ const last=localStorage.getItem('shopkeeper-last-opened')
+ if (/^(0[1-9]|1[0-2])(\.\d+)?$/.test(last)) {
+  const resume=document.getElementById('open-book')
+  resume.href='lessons/index.html#'+last
+  resume.textContent='上次打开 · '+last+(last.includes('.')?' 小节':' 课')+'　→'
+ }
+}catch{}
+let done=[]
+try{done=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(done))done=[]}catch{}
+function update(){
+ const ids=Array.from(box.querySelectorAll('input:checked'),x=>x.value)
+ document.getElementById('bar').value=ids.length
+ document.getElementById('count').textContent=ids.length+' / '+lessons.length
+ try{localStorage.setItem(key,JSON.stringify(ids))}catch{document.getElementById('save').textContent='当前浏览器禁止本地存储，进度仅在本页有效。'}
+}
+lessons.forEach(([name,stack,path,task,question],i)=>{
+ const n=String(i+1).padStart(2,'0')
+ const d=document.createElement('details')
+ d.className='lesson'
+ d.innerHTML='<summary><b>'+n+'</b> '+name+'</summary><div class="body"><p><strong>知识点　</strong>'+stack+'</p><p><strong>从这里读　</strong><a href="../../'+path+'">'+path+'</a></p><p><strong>动手　</strong>'+task+'</p><p><strong>追问　</strong>'+question+'</p><label><input type="checkbox" value="'+n+'"> 我能独立完成并解释</label></div>'
+ const check=d.querySelector('input')
+ const read=document.createElement('a')
+ read.className='read'
+ read.href='lessons/index.html#'+n
+ read.textContent='阅读第 '+n+' 课讲义 →'
+ check.closest('label').before(read)
+ check.checked=done.includes(n)
+ function mark(){d.querySelector('b').textContent=n+(check.checked?' ✓':'')}
+ check.onchange=()=>{mark();update()}
+ mark();box.append(d)
+})
+update()
+const responses=['19 笔。COUNT(*) 数的是匹配的订单行，想得到金额还要把每一笔的钱加起来。','82 件。order_quantity 表示商品件数。试试把字段换成订单金额。','41,099.50 元。对了！换个地区试试，华东是 44 笔、107,373.00 元。']
+document.querySelectorAll('#quiz button').forEach(btn=>btn.onclick=()=>{
+ document.querySelectorAll('#quiz button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn)))
+ document.getElementById('answer').textContent=responses[btn.dataset.key]
+})
+</script>
+</html>

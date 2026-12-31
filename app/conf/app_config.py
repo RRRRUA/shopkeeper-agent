@@ -82,6 +82,7 @@ class ESConfig:
 class LLMConfig:
     """大模型调用配置"""
 
+    model_provider: str
     model_name: str
     api_key: str
     base_url: str

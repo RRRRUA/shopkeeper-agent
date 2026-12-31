@@ -12,3 +12,6 @@ wheels/
 
 /docker/elasticsearch/
 /docker/embedding/
+
+.env
+logs/

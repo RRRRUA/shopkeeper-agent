@@ -1,0 +1,1191 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shopkeeper Agent · 自学讲义</title>
+<link rel="stylesheet" href="reader.css">
+</head>
+<body>
+<header><div><a href="../index.html">← 学习手册</a><b>SHOPKEEPER <span>/</span> 自学讲义</b>
+<button id="jump" aria-controls="catalog" aria-expanded="false">目录</button>
+<a class="wide" href="../index.html#plan">验收清单 ↗</a></div></header>
+<div id="layout">
+<aside id="catalog"><div class="label">课程目录　 /　 12 课</div><nav><a href="#01" data-id="01"><span>01</span>启动与排错</a><a href="#02" data-id="02"><span>02</span>先用 SQL 回答业务问题</a><a href="#03" data-id="03"><span>03</span>读懂这份 Python 代码</a><a href="#04" data-id="04"><span>04</span>跟踪一次 HTTP 请求</a><a href="#05" data-id="05"><span>05</span>配置怎样变成知识库</a><a href="#06" data-id="06"><span>06</span>为什么用三路检索</a><a href="#07" data-id="07"><span>07</span>工作流怎样并行和分支</a><a href="#08" data-id="08"><span>08</span>从检索结果补出联表条件</a><a href="#09" data-id="09"><span>09</span>模型如何写 SQL 和修错</a><a href="#10" data-id="10"><span>10</span>网页为什么能逐步显示进度</a><a href="#11" data-id="11"><span>11</span>测试与可靠性</a><a href="#12" data-id="12"><span>12</span>独立改造与模拟面试</a></nav>
+<div class="tools"><a href="../index.html#start">A–E 启动指南</a> · <a href="../lab.py">实验源码</a></div>
+<p>PowerShell 工作目录<br><code>D:\shopkeeper-agent</code></p>
+<p>离线实验用项目虚拟环境。模型及检索命中固定，订单数据来自仓库。</p></aside>
+<main>
+<noscript>请开启 JavaScript，或从当前文件夹直接阅读 01.md 至 12.md。</noscript>
+<article hidden data-page="01">
+    <div class="eyebrow">第 01 课　 /　 基础与后端 <a href="01.md">Markdown 原文 ↗</a></div>
+    <h1>启动与排错</h1>
+<blockquote>
+<p>P0 · 先用 20 分钟搞清谁在运行，再用 40 分钟按条件联调。目标是能指出一次失败发生在哪个进程，而不必每次都重装依赖。</p>
+</blockquote>
+<p>你打开网页，输入框和示例问题都在。点发送却提示连接失败。此时至少有一件事是好的：浏览器拿到了页面代码。页面可以提前写好示例问题，显示它们并不需要查过一笔订单。我们先把这两个时刻分开。</p>
+<h2 tabindex="-1">01.1　画出电脑里同时运行的程序</h2>
+<p>程序文件放在磁盘上，运行起来的一份程序叫<strong>进程</strong>。一个程序提供网络服务时，会在某个地址和端口等待请求。<code>127.0.0.1</code> 表示从当前机器访问自己，端口让同一个地址能同时提供多种服务。开发时浏览器先向 Vite 要页面，提交问题时才发起另一次请求。</p>
+<pre><code class="language-text">浏览器 ── GET / ───────────→ Vite :5173 ──→ 页面
+      └─ POST /api/query ─→ Vite :5173 ──代理──→ Uvicorn :8000
+                                                   │ FastAPI
+                        ┌──────────────┬────────────┼───────────┐
+                     MySQL          Qdrant      ES / TEI      聊天模型
+                   3307→3306         6333      9200 / 8081    外部服务
+</code></pre>
+<p>在 <a href="../../../frontend/vite.config.ts">Vite 配置</a> 搜索 <code>proxy</code>。开发服务器看到以 <code>/api</code> 开头的请求会转发给后端，默认目标是 8000。浏览器地址栏里出现 5173，并不能用来判断 Python 在监听哪个端口。接着打开 <a href="../../../main.py">main.py</a>，找到 <code>app = FastAPI(lifespan=lifespan)</code> 和 <code>app.include_router(query_router)</code>。Uvicorn 接受连接，FastAPI 把请求交给注册的处理函数。</p>
+<h2 tabindex="-1">01.2　先读懂启动命令</h2>
+<p>在 VS Code 打开项目文件夹，新建 PowerShell 终端。每次都先看提示符显示的目录。下面只检查环境和容器状态。</p>
+<pre><code class="language-powershell">Set-Location D:\shopkeeper-agent
+Get-Location
+.\.venv\Scripts\python.exe --version
+uv sync --locked --check
+docker compose -f .\docker\docker-compose.yaml config --services
+docker compose -f .\docker\docker-compose.yaml ps -a
+</code></pre>
+<p>虚拟环境 <code>.venv</code> 把本项目的包与系统 Python 隔开。<code>pyproject.toml</code> 声明依赖，<code>uv.lock</code> 记录解析结果。<code>--check</code> 只检查。若缺环境，按<a href="../index.html#start">启动手册 A</a> 用 <code>uv sync --locked</code> 同步，再运行后端。<code>uv run --locked python -m uvicorn main:app</code> 里的 <code>-m</code> 让当前解释器按模块名执行 Uvicorn，<code>main:app</code> 指向根目录 main.py 的 app 对象。只运行 <code>python main.py</code> 不会出现监听循环。</p>
+<p>Docker 镜像包含运行服务所需的文件，容器是使用镜像创建的运行实例，数据卷让容器外的数据能保留。Compose 用一份 <a href="../../../docker/docker-compose.yaml">YAML</a> 描述多个服务。<code>config --services</code> 能列出五个名字只说明配置可以解析。<code>ps -a</code> 需要能访问 Docker 引擎，能列出容器后还要检查服务是否就绪。</p>
+<h2 tabindex="-1">01.3　为什么两个库都填 3307</h2>
+<p>在 Compose 的 mysql 服务下找 <code>3307:3306</code>。左边是 Windows 主机端口，右边是容器内部端口。Python 进程运行在主机上，所以两个连接都使用 3307。它们选择的数据库名分别是 <code>meta</code> 和 <code>dw</code>。前者存字段说明、指标关系，后者存订单。两个会话工厂可以连接同一个 MySQL 实例。</p>
+<p>如果把 Python 也搬进同一个 Compose 网络，容器里的 localhost 就指向 Python 容器自己。此时应考虑 MySQL 的服务名和容器端口。这个变化解释了为什么照搬另一台电脑的连接地址常会出错。</p>
+<h2 tabindex="-1">01.4　动手做一次分层检查</h2>
+<p><strong>预测。</strong> 不启动 Docker，仅运行下面的离线脚本，能否从样例算出销售额？它需要哪个服务？</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py sales
+</code></pre>
+<details><summary>运行后核对原因</summary>
+<p>脚本读取仓库的 dw.sql，只提取 INSERT 的样例值，放进 SQLite 内存库。能看到华北 19 笔、82 件和 41099.5 元。退出后内存库消失。它没有检查容器、模型或接口。若找不到解释器，先回到虚拟环境检查。</p>
+</details>
+<p>接下来按<a href="../index.html#start">启动手册 A～E</a>逐段做真实联调。A 打开 UI 和接口文档，B 启动基础服务，C 看现有数据，D 仅用于首次空库，E 发起可能计费的真实问题。若只想学代码，可以跳到下一课，后面再补联调。结束时只停止自己启动的进程和服务，不删除卷。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>优先收集的证据</th>
+<th>现在还不能下的结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>找不到 dockerDesktopLinuxEngine</td>
+<td>打开 Docker Desktop，确认引擎就绪，再查 ps</td>
+<td>YAML 写错了</td>
+</tr>
+<tr>
+<td>5173 能打开，8000/docs 连不上</td>
+<td>看后端终端首个异常、端口、实际启动目录</td>
+<td>大模型故障</td>
+</tr>
+<tr>
+<td>/docs 可访问，检索节点报错</td>
+<td>在请求事件里确定哪一路失败，查对应服务和索引</td>
+<td>所有外部依赖都健康</td>
+</tr>
+<tr>
+<td>MySQL 有字段，向量集合为空</td>
+<td>核对构建日志最后完成的步骤</td>
+<td>可以直接全量重跑</td>
+</tr>
+<tr>
+<td>请求 200 却没表格</td>
+<td>看最后一条 SSE 事件和后端日志</td>
+<td>问数成功</td>
+</tr>
+</tbody>
+</table></div>
+<h2 tabindex="-1">01.5　合上资料再说一遍</h2>
+<p>独立操作：从一个新终端找出前端代理目标和数仓连接端口，指出现在能证明正常的最深一层。把没验证的环节留空。</p>
+<ol>
+<li>关闭 Vite 后直接访问 8000/docs，为什么仍可能成功？</li>
+<li>只有一个 mysql 容器，为什么能有两个数据库客户端？</li>
+<li>删除容器与删除数据卷分别会影响什么？为什么不能用清卷作为通用修复？</li>
+</ol>
+<details><summary>面试追问 · 为什么首次启动比日常恢复多一步？</summary>
+<p>MySQL 初始化脚本提供表和示例数据。知识库还要经过应用构建脚本生成字段说明、向量集合和取值索引。持久卷已经保留这些数据时，只需检查完整性。脚本分阶段写入，重复运行有主键冲突或重复向量的风险。能说出要检查哪三个存储，比背启动顺序更有用。</p>
+</details>
+<p>延伸阅读 · <a href="https://docs.astral.sh/uv/concepts/projects/sync/">uv 的锁文件与同步</a> · <a href="https://docs.docker.com/reference/cli/docker/compose/up/">Docker Compose 启动行为</a></p>
+
+    <footer><a href="../index.html#start">← 启动手册</a><a href="#02">下一课 · 先用 SQL 回答业务问题 →</a></footer></article><article hidden data-page="02">
+    <div class="eyebrow">第 02 课　 /　 基础与后端 <a href="02.md">Markdown 原文 ↗</a></div>
+    <h1>先用 SQL 回答业务问题</h1>
+<blockquote>
+<p>P0 · 45 分钟 · 只需要 Python。目标是不用模型，自己算出一个可以核对的答案，并解释为什么算对。</p>
+</blockquote>
+<p>先把“统计华北地区的销售总额”写成三项决定：<strong>统计单位、筛选范围、计算公式</strong>。如果只说“查一下订单表”，三项里一项也没定下来。</p>
+<h2 tabindex="-1">02.1　一行代表什么</h2>
+<p>在 <a href="../../../docker/mysql/dw.sql">dw.sql</a> 里搜 <code>CREATE TABLE fact_order</code>。事实表（fact table）记录发生的业务事件。这里 <code>order_id</code> 是主键，每行代表一笔订单。行代表的最小业务单位又叫粒度。维度表（dimension table）回答这笔订单发生在什么地方、什么时间、涉及哪个商品或客户。</p>
+<p>以下是两条原始数据的部分字段。试着用笔把它们连起来。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>fact_order.order_id</th>
+<th style="text-align:right">date_id</th>
+<th>region_id</th>
+<th style="text-align:right">order_quantity</th>
+<th style="text-align:right">order_amount</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ORD20250102002</td>
+<td style="text-align:right">20250102</td>
+<td>R004</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">899.00</td>
+</tr>
+<tr>
+<td>ORD20250114001</td>
+<td style="text-align:right">20250114</td>
+<td>R004</td>
+<td style="text-align:right">3</td>
+<td style="text-align:right">75.00</td>
+</tr>
+</tbody>
+</table></div>
+<div class="table"><table>
+<thead>
+<tr>
+<th>dim_region.region_id</th>
+<th>province</th>
+<th>region_name</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>R004</td>
+<td>北京市</td>
+<td>华北</td>
+</tr>
+</tbody>
+</table></div>
+<p>第二笔买了 3 件，整笔金额是 75 元。按照本项目的字段说明，直接加 75 即可。把它再乘 3 会把同一笔金额算三次。这两行一共 2 单、4 件、974 元。</p>
+<p><code>dim_region.region_id</code> 作为主键能唯一定位一行。<code>fact_order.region_id</code> 承担外键角色，指回该地区。业务配置给它标了 <code>foreign_key</code>，但原始建表 SQL 没有为这一列声明数据库外键约束。遇到找不到维度记录的订单，内连接会漏掉它，不能只凭角色标签排除这种情况。</p>
+<h2 tabindex="-1">02.2　从明细走到汇总</h2>
+<p>SQL（Structured Query Language，结构化查询语言）写的时候 SELECT 放在开头。理解结果时可以从 FROM 和 JOIN 开始。下面的顺序用于推理结果，数据库可能选择别的物理执行顺序。</p>
+<pre><code class="language-sql">SELECT o.order_id, r.region_name, o.order_quantity, o.order_amount
+FROM fact_order AS o
+JOIN dim_region AS r ON o.region_id = r.region_id
+WHERE r.region_name = '华北'
+ORDER BY o.order_id;
+</code></pre>
+<p><code>o</code> 和 <code>r</code> 是两张表的短名。ON 决定哪两行拼到一起，WHERE 决定拼完后保留哪些。先看这些明细，确认没有重复订单。接下来去掉 ORDER BY，把 SELECT 换成下面三个聚合表达式。</p>
+<pre><code class="language-sql">SELECT COUNT(*) AS orders,
+       SUM(o.order_quantity) AS units,
+       SUM(o.order_amount) AS sales
+FROM fact_order o JOIN dim_region r ON o.region_id = r.region_id
+WHERE r.region_name = '华北';
+</code></pre>
+<p>COUNT(*) 数联表后的行，SUM 加总指定列。只有在每笔订单恰好对应一行时，行数才等于订单数。把 WHERE 去掉，SELECT 增加 <code>r.region_name</code>，末尾加 <code>GROUP BY r.region_name</code>，就能按大区分组计算。华东在维度表有两个地区编号，按编号分组会把它拆开。</p>
+<div class="demo" id="sales" aria-label="交互实验"></div>
+<h2 tabindex="-1">02.3　动手写一次查询</h2>
+<p>在根目录 PowerShell 运行以下代码，直接使用内存库。第一行只设置当前终端向 Python 传递中文时的编码。先预测华北一月金额，再把 <code>20250101</code>、<code>20250201</code> 分别改成二月和三月的第一天。这里日期是整数，左闭右开的区间能让每个日期只属于一个月。</p>
+<pre><code class="language-powershell">$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+@'
+from docs.learning.lab import warehouse, rows
+db = warehouse()
+print(rows(db, &quot;&quot;&quot;
+SELECT COUNT(*) AS orders, SUM(o.order_amount) AS sales
+FROM fact_order o JOIN dim_region r ON r.region_id=o.region_id
+WHERE r.region_name='华北'
+AND o.date_id &gt;= 20250101 AND o.date_id &lt; 20250201
+&quot;&quot;&quot;))
+db.close()
+'@ | .\.venv\Scripts\python.exe -X utf8 -
+</code></pre>
+<p>如果终端传入的中文乱码，先改用脚本 <code>.\.venv\Scripts\python.exe docs\learning\lab.py sales</code>。该脚本还构造了一个反例，把地区记录各复制一份再 JOIN。先想想金额会变多少。</p>
+<details><summary>核对实际数据和反例</summary>
+<p>一、二、三月依次是 6 笔 4,021 元、6 笔 8,827.50 元、7 笔 28,251 元，合计 19 笔 41,099.50 元。正常联表下平均每笔 2,163.13 元。脚本把地区结果 UNION ALL 自身后，每笔命中两次，总额变成 82,199 元。</p>
+<p>用 COUNT(DISTINCT order_id) 能恢复笔数。SUM(DISTINCT order_amount) 会合并真正同价的不同订单，例如样例里有多笔 899 元。应该先解决联表重复，再求和。</p>
+</details>
+<h2 tabindex="-1">02.4　从“一个值相同”走到“公式正确”</h2>
+<p>原始订单只跨 2025 年一季度。比较“全部订单”和“2025 年一季度订单”，漏掉时间条件的 SQL 也可能得到相同答案。测试时再问二月，或在隔离样例中补一条四月订单。用反例检验 SQL 的逻辑，比比较两条 SQL 的字符串更可靠。</p>
+<p><a href="../../../docker/mysql/meta.sql">meta.sql</a> 保存字段与指标的说明。这里的 GMV（Gross Merchandise Value，成交总额）按元数据规定求订单金额总和。AOV（Average Order Value，平均订单金额）看每单平均值。如果换成一行一件商品的明细表，需要先把明细按订单汇总，再对订单求平均。</p>
+<h2 tabindex="-1">02.5　合上资料再说一遍</h2>
+<p>独立操作：写一条“按地区统计 2025 年二月成交额”的 SQL，返回地区名、订单笔数、总额，按总额降序。先留下自己的答案，再展开。</p>
+<details><summary>参考 SQL · 找出自己与参考写法的实质差异</summary>
+<pre><code class="language-sql">SELECT r.region_name, COUNT(*) AS orders, SUM(o.order_amount) AS sales
+FROM fact_order o JOIN dim_region r ON r.region_id = o.region_id
+WHERE o.date_id &gt;= 20250201 AND o.date_id &lt; 20250301
+GROUP BY r.region_name
+ORDER BY sales DESC;
+</code></pre>
+<p>用同一数据源直接计算二月总额，再核对各组之和。若不一致，核对未匹配的地区编号和重复维度行。若某组无匹配行，内连接不会主动补出零订单地区。</p>
+</details>
+<ol>
+<li>为什么 <code>WHERE province='北京市'</code> 在这份数据上可能碰巧答对华北问题？</li>
+<li>同一笔 75 元买三件，分别对笔数、件数、金额贡献多少？</li>
+<li>面试追问：增加一个商品维度 JOIN 后金额翻倍，你会先跑哪条检查 SQL？</li>
+</ol>
+<p>延伸阅读 · <a href="https://dev.mysql.com/doc/refman/8.0/en/aggregate-functions.html">MySQL 聚合函数</a></p>
+
+    <footer><a href="#01">← 上一课</a><a href="#03">下一课 · 读懂这份 Python 代码 →</a></footer></article><article hidden data-page="03">
+    <div class="eyebrow">第 03 课　 /　 基础与后端 <a href="03.md">Markdown 原文 ↗</a></div>
+    <h1>读懂这份 Python 代码</h1>
+<blockquote>
+<p>P0 · 40 分钟 · 读完能画出构建脚本从接收命令到关闭连接的路径。练习不会写入知识库。</p>
+</blockquote>
+<p>你看见 <code>await meta_knowledge_service.build(config_path)</code>。先不要跳进几百行的构建服务。沿这句向上找两个名字，向下找资源释放。一次只回答一个问题。</p>
+<h2 tabindex="-1">03.1　谁给了它文件路径</h2>
+<p>打开 <a href="../../../app/scripts/build_meta_knowledge.py">build_meta_knowledge.py</a>，从文件最后的 <code>if __name__ == &quot;__main__&quot;</code> 开始。作为模块执行时，解释器会走到这里。被其他模块 import 时，顶层导入仍会运行，受这个条件保护的命令行入口不会运行。</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe -m app.scripts.build_meta_knowledge --help
+</code></pre>
+<p>预期看到 <code>-c</code> 和 <code>--conf</code> 两个选项。它们指向同一个参数。argparse 处理帮助请求后退出，不会调度构建。正式运行传入的字符串由 <code>Path(args.conf)</code> 变成路径对象，看到路径对象也不能断定文件已存在或读过。</p>
+<pre><code class="language-text">命令行参数 → Path → asyncio.run(build(...))
+                         └─ 脚本的 build：创建客户端、会话、仓储、服务
+                              └─ 服务对象的 build：读取 YAML，组织五个写入阶段
+</code></pre>
+<p>两个 build 同名。前者是模块里的函数，后者是 <a href="../../../app/services/meta_knowledge_service.py">MetaKnowledgeService</a> 实例的方法。点号左侧决定去哪个对象上找方法。这里构造对象时传入的仓储会保存在 <code>self</code> 上，以后才能用 <code>self.dw_mysql_repository</code> 访问它。</p>
+<h2 tabindex="-1">03.2　参数、对象和类型注解</h2>
+<p>在 <a href="../../../app/entities/column_info.py">ColumnInfo</a> 中，<code>@dataclass</code> 会按字段生成初始化等常用方法。<code>alias: list[str]</code> 表达“希望别名是字符串列表”，普通 Python 类型注解不会替你检查每次传入的数据。第 04 课会看到请求校验，第 05 课会看到配置校验。</p>
+<pre><code class="language-python">by_id = {column.id: column for column in column_infos}
+region = by_id[&quot;dim_region.region_name&quot;]
+region.examples.append(&quot;示例地区&quot;)
+</code></pre>
+<p>这是演示用代码。第一个表达式构造字典，键是 ID，值仍指向原来的列对象。改 <code>region.examples</code> 可能同时改变原列表里看到的内容。第 08 课要靠这条知识理解为什么需要在断点处及时保存观察。</p>
+<h2 tabindex="-1">03.3　await 到底等什么</h2>
+<p>调用 <code>async def</code> 定义的函数会得到一个协程对象。<code>asyncio.run</code> 负责运行顶层协程。<code>await</code> 等待可等待对象给出结果，遇到需要等待的操作时，事件循环有机会运行其他任务。按顺序写两次 await，第二次调用仍要等到第一句返回。并发需要明确的调度机制，例如第 07 课的图分支。</p>
+<p><code>async with</code> 管理异步资源的进入和退出。这里的 Session 是数据库会话，记录一次工作所涉及的对象和数据库操作。连接池允许底层连接复用，会话有自己的使用范围。请区分 <code>session_factory()</code> 管理的会话生命周期和 <code>session.begin()</code> 管理的事务。</p>
+<h2 tabindex="-1">03.4　实验：异常发生时会打印哪几行</h2>
+<p>下面是独立小程序，模拟资源进入、退出和后续工作。运行前，先预测 <code>after</code> 和 <code>leave</code> 哪个能出现。</p>
+<pre><code class="language-powershell">@'
+import asyncio
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def session():
+    print(&quot;enter&quot;)
+    try:
+        yield &quot;dw&quot;
+    finally:
+        print(&quot;leave&quot;)
+
+async def read(name):
+    print(&quot;read&quot;, name)
+    await asyncio.sleep(0)
+    raise ValueError(&quot;demo&quot;)
+
+async def main():
+    try:
+        async with session() as name:
+            job = read(name)
+            print(&quot;created&quot;)
+            await job
+        print(&quot;after&quot;)
+    except ValueError:
+        print(&quot;caught&quot;)
+
+asyncio.run(main())
+'@ | .\.venv\Scripts\python.exe -
+</code></pre>
+<details><summary>把输出对应到源码</summary>
+<p>顺序是 enter → created → read dw → leave → caught。创建协程时还没有进入 read。异常离开 with 块时，示例中的 finally 运行；异常继续向外传播，跳过 after。</p>
+<p>回到真实脚本。两个会话处于 async with 中，但多个客户端的 close 调用写在块外的正常路径。如果服务 build 抛错，异常可能越过那些显式 close。不能凭这个小程序断定发生了连接泄漏。要证明影响，得用模拟客户端记录 close 调用或观察实际资源。</p>
+</details>
+<h2 tabindex="-1">03.5　学会看一次断点</h2>
+<p>在 VS Code 打开 <a href="../lab.py">离线实验</a>，选择项目 <code>.venv</code> 解释器。在其 <code>build</code> 中的 <code>await MetaKnowledgeService(**deps).build(CONFIG)</code> 设置断点。用“Python 调试器：使用参数调试 Python 文件”一类的调试配置传入 <code>meta</code>；若界面不同，直接在该行用“运行到光标处”配合支持脚本参数的配置。调试器不方便时用以下命令。</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe -m pdb docs\learning\lab.py meta
+</code></pre>
+<p>在 pdb 中输入 <code>b D:/shopkeeper-agent/app/services/meta_knowledge_service.py:264</code>，再输入 <code>c</code>。若行号已移动，先搜索 <code>context = OmegaConf.load(config_path)</code>，把断点放到这一行。用 <code>where</code> 看调用栈、<code>p config_path</code> 看路径、<code>n</code> 单步、<code>c</code> 继续、<code>q</code> 退出。不要打印整个配置或环境变量。只看依赖名称可用 <code>p list(vars(self))</code>。</p>
+<h2 tabindex="-1">03.6　合上资料再说一遍</h2>
+<p>独立操作：在纸上把客户端、会话、仓储、服务连起来。运行 <code>git diff -- app/scripts/build_meta_knowledge.py</code> 查看工作区与暂存区的差异，空输出只表示这一路径没有未暂存差异。</p>
+<ol>
+<li>两个 build 分别应该负责什么？配置路径变化要先查谁？</li>
+<li>为什么会先看到 created，再看到 read？</li>
+<li>面试追问：如何让一个异步清理动作在异常时也被调用？怎么证明它确实发生？</li>
+</ol>
+<p>延伸阅读 · <a href="https://docs.python.org/3/library/asyncio-task.html">Python 协程与任务</a></p>
+
+    <footer><a href="#02">← 上一课</a><a href="#04">下一课 · 跟踪一次 HTTP 请求 →</a></footer></article><article hidden data-page="04">
+    <div class="eyebrow">第 04 课　 /　 基础与后端 <a href="04.md">Markdown 原文 ↗</a></div>
+    <h1>跟踪一次 HTTP 请求</h1>
+<blockquote>
+<p>P0 · 45 分钟 · 读过第 03 课的对象和异步部分即可。目标是能从浏览器的一段 JSON 追到 Python 对象，再追到第一条返回事件。</p>
+</blockquote>
+<p>代码里有一句 <code>query_service.query(query.query)</code>。这里出现了三个 query。分别是谁，为什么没有写 <code>await</code>？带着这句话往上走。</p>
+<h2 tabindex="-1">04.1　先看浏览器到底发了什么</h2>
+<p>HTTP（Hypertext Transfer Protocol，超文本传输协议）让客户端按照约定向服务器发送请求。前端 <a href="../../../frontend/src/lib/agentApi.ts">streamQuery</a> 把内容编码成 JSON 文本。下面是省略了无关请求头的示意。</p>
+<pre><code class="language-http">POST /api/query HTTP/1.1
+Content-Type: application/json
+Accept: text/event-stream
+
+{&quot;query&quot;:&quot;统计华北地区的销售总额&quot;}
+</code></pre>
+<p>POST 是方法，路径是 <code>/api/query</code>。Content-Type 说明发送的正文格式，Accept 表达希望接收的格式。网页显示的聊天记录没有全部放进这个 JSON。追问“那华东呢”时，先查后端实际收到了什么，再讨论多轮推理。</p>
+<p>沿 <a href="../../../main.py">main.py</a> 的 <code>include_router</code> 进入 <a href="../../../app/api/routers/query_router.py">query_handler</a>。处理函数用 <a href="../../../app/api/schemas/query_schema.py">QuerySchema</a> 描述请求体，Pydantic 按注解校验数据。缺少 query 会触发请求校验错误。空字符串仍是字符串，当前模型没写最小长度约束。页面会先 trim 并拒绝空值，其他客户端可以绕开页面，所以要分清校验所在层。</p>
+<h2 tabindex="-1">04.2　把那三个 query 拆开</h2>
+<pre><code class="language-python"># 与路由等价的展开写法
+body = query                     # QuerySchema 实例
+question = body.query            # str
+stream = query_service.query(question)
+return StreamingResponse(stream, media_type=&quot;text/event-stream&quot;)
+</code></pre>
+<p>第一个点号后面的 query 是服务方法，括号里的左边是路由参数，右边是请求模型的字段。打开 <a href="../../../app/services/query_service.py">QueryService.query</a>，里面既有 <code>async def</code> 又有 <code>yield</code>，因此它是异步生成器函数。调用后得到可以逐段迭代的对象。响应在消费它时，方法体才开始运行。普通协程等待一个结果，异步生成器可以多次交出数据。</p>
+<h2 tabindex="-1">04.3　谁创建了 query_service</h2>
+<p>依赖注入（Dependency Injection，DI）让使用者声明自己需要什么，由外层交付已组装的对象。这样路由只需知道怎样请求一次问数服务。要找这个对象从哪里来，从 <a href="../../../app/api/dependencies.py">dependencies.py</a> 里的 <code>get_query_service</code> 反向读。</p>
+<pre><code class="language-text">query_handler
+└─ Depends(get_query_service)
+   ├─ get_meta_mysql_repository ← get_meta_session
+   ├─ get_dw_mysql_repository   ← get_dw_session
+   ├─ get_column_qdrant_repository ─┐
+   ├─ get_metric_qdrant_repository ─┴─ 复用同一个向量客户端
+   ├─ get_value_es_repository
+   └─ get_embedding_client
+</code></pre>
+<p><a href="../../../app/api/lifespan.py">应用生命周期</a> 的 yield 之前初始化共享客户端与数据库引擎。请求级依赖通过工厂创建会话，yield 交给仓储使用，退出对应作用域时清理。数据库引擎可以管理连接池，一次请求的未完成事务和对象状态不应在其他请求间共享。出现异常时先区分应用启动、请求依赖组装和图执行三个时刻。</p>
+<p>生产入口的中间件还生成 request_id 并放入上下文变量，<a href="../../../app/core/log.py">日志模块</a> 读取它。并发请求的日志会交错，应先按同一请求筛选。不要把完整配置、密钥或敏感结果发出去。</p>
+<h2 tabindex="-1">04.4　动手：用同一路由发两种请求</h2>
+<p>根目录 PowerShell，项目依赖已经就绪时直接运行。首次导入依赖可能需要一些时间。</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py http
+</code></pre>
+<p>在 <a href="../lab.py">lab.py</a> 搜 <code>def http</code>。实验创建独立 FastAPI 应用，挂载项目路由，用 dependency_overrides 将 get_query_service 替换成有内存依赖的真实 QueryService。TestClient 在进程内发请求。它没有启动生产入口中的中间件、生命周期或 TCP 服务器。先看第一组 HTTP ok，后面三组留给第 09 课。</p>
+<details><summary>对照响应，检查能证明什么</summary>
+<p><code>{}</code> 触发 422，位置是 body/query。合法请求进入查询服务，返回 200 和 text/event-stream，末尾有 result。真实路由与数据模型经受了这两种输入，依赖工厂已被替换，不能据此证明真实连接池和权限可用。测试客户端显示的完整文本也不能证明浏览器在真实网络中收到首条事件的时间。</p>
+</details>
+<h2 tabindex="-1">04.5　合上资料再说一遍</h2>
+<p>独立操作：重写那句包含三个 query 的代码，变量名必须让人看出各自的类型。再画出只获取 DW 仓储所需的依赖。</p>
+<ol>
+<li>为什么 <code>{}</code> 和 <code>{&quot;query&quot;:&quot;&quot;}</code> 可能走不同路径？</li>
+<li>如果后端和模型都正常，前端仍看到 422，先核对哪两项？</li>
+<li>面试追问：想单测响应格式且不初始化外部服务，该替换哪一个依赖？会损失哪些覆盖？</li>
+</ol>
+<p>延伸阅读 · <a href="https://fastapi.tiangolo.com/tutorial/dependencies/">FastAPI 依赖注入</a> · <a href="https://fastapi.tiangolo.com/advanced/testing-dependencies/">覆盖测试依赖</a></p>
+
+    <footer><a href="#03">← 上一课</a><a href="#05">下一课 · 配置怎样变成知识库 →</a></footer></article><article hidden data-page="05">
+    <div class="eyebrow">第 05 课　 /　 知识库与检索 <a href="05.md">Markdown 原文 ↗</a></div>
+    <h1>配置怎样变成知识库</h1>
+<blockquote>
+<p>P0 · 两次各 40 分钟 · 对应外部教程“第七章 元数据知识库总览与构建入口”。第一遍跟一列，第二遍查它分别写到了哪里。</p>
+</blockquote>
+<p>用户说“华北”，订单表里却只有 R004。做一次查询可以靠人工告诉模型这个关系。换成上百张表时，每次手工解释成本很高。我们提前把表、字段、指标和候选值整理成可以检索的信息。描述业务数据的数据称为<strong>元数据</strong>。它能帮助选列，最后的成交额仍要回到订单表求和。</p>
+<h2 tabindex="-1">05.1　同一列，谁知道哪些事实</h2>
+<p>先打开 <a href="../../../conf/meta_config.yaml">meta_config.yaml</a>，只读 dim_region 下的 region_name。它告诉程序业务含义、别名和同步选择。再看 <a href="../../../docker/mysql/dw.sql">dw.sql</a> 的建表和数据。业务同学知道“大区”是别名，数据库知道该列是什么类型、有过哪些值。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>你想知道的事实</th>
+<th>从哪里找</th>
+<th>本例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>要同步哪些表和字段</td>
+<td>meta_config.yaml</td>
+<td>dim_region.region_name</td>
+</tr>
+<tr>
+<td>“区域”和“大区”指什么</td>
+<td>字段 alias</td>
+<td>地区、区域、大区</td>
+</tr>
+<tr>
+<td>列在 MySQL 中的类型</td>
+<td>数仓 SHOW COLUMNS</td>
+<td>原始 DDL 声明 VARCHAR(50)</td>
+</tr>
+<tr>
+<td>存在哪些名字</td>
+<td>数仓 SELECT DISTINCT</td>
+<td>华北、华东等</td>
+</tr>
+<tr>
+<td>应去哪里连接服务</td>
+<td>应用配置 app_config.yaml</td>
+<td>两个 MySQL 连接、向量库等</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>app_config.yaml</code> 含连接配置，只查必要的非敏感字段。<code>meta_config.yaml</code> 给出业务知识范围。改服务端口与增加业务别名，分别应该改哪一份？</p>
+<h2 tabindex="-1">05.2　从 YAML 到类型化对象</h2>
+<p>在 <a href="../../../app/services/meta_knowledge_service.py">构建服务</a> 找到 <code>build</code>。第一行读配置，第二行从 <a href="../../../app/conf/meta_config.py">MetaConfig</a> 建立带类型的结构，合并时应用约束，最后生成 Python 数据类对象。</p>
+<pre><code class="language-python">context = OmegaConf.load(config_path)
+schema = OmegaConf.structured(MetaConfig)
+meta_config = OmegaConf.to_object(OmegaConf.merge(schema, context))
+</code></pre>
+<p>逐层展开 <code>meta_config.tables[0].columns[2]</code>。这里的 0 和 2 取决于当前 YAML 排列。正式查找时按名字更稳妥。字段 <code>sync: false</code> 是明确给出的布尔值，删除必填键则可能无法构造对象。</p>
+<p><strong>实验一。</strong> 预测先打印哪两个值，再判断会不会修改磁盘。以下代码只从内存副本删除一个键。</p>
+<pre><code class="language-powershell">@'
+from omegaconf import OmegaConf
+from app.conf.meta_config import MetaConfig
+raw = OmegaConf.load(&quot;conf/meta_config.yaml&quot;)
+def read():
+    return OmegaConf.to_object(OmegaConf.merge(OmegaConf.structured(MetaConfig), raw))
+c = read().tables[0].columns[2]
+print(c.name, c.sync)
+del raw.tables[0].columns[2][&quot;sync&quot;]
+try:
+    read()
+except Exception as exc:
+    print(type(exc).__name__)
+'@ | .\.venv\Scripts\python.exe -X utf8 -
+</code></pre>
+<details><summary>检查预测</summary>
+<p>当前文件先打印 region_name True，之后报告 MissingMandatoryValue。结构化配置能拦截必填字段缺失。即使 AOV 错把数量列当成金额依赖，它仍可能是合法字符串。类型检查不能替代业务检查。</p>
+</details>
+<h2 tabindex="-1">05.3　为什么出现三个长得很像的对象</h2>
+<p>从 <code>_save_tables_to_meta_db</code> 的一轮循环往下追。每张表先向 <a href="../../../app/repositories/mysql/dw/dw_mysql_repository.py">DW 仓储</a> 要类型映射，再逐列拿少量示例。构造字段 ID 时用表名加列名，因为不同表都可能有 region_id。</p>
+<pre><code class="language-text">ColumnConfig                         业务声明，含 sync
+    + 表名 + 数仓类型 + 示例值
+    ↓
+ColumnInfo                           业务对象，含 id、table_id、examples
+    ↓ ColumnInfoMapper.to_model
+ColumnInfoMySQL                      供 SQLAlchemy 追踪的映射对象
+    ↓ session.add_all → 事务成功退出
+meta.column_info                     数据库中的持久记录
+</code></pre>
+<p><a href="../../../app/repositories/mysql/meta/mappers/column_info_mapper.py">Mapper</a> 把 dataclass 转成 ORM（Object-Relational Mapping，对象关系映射）模型。转换时没有数据库会话。真正的 <code>session.add_all</code> 在 <a href="../../../app/repositories/mysql/meta/meta_mysql_repository.py">MetaMySQLRepository</a>。它把对象纳入会话，随后可能 flush 将写操作发给数据库。<code>async with session.begin()</code> 成功退出时提交，异常退出时回滚这段事务。已经 flush 和其他会话能读到已提交数据是两个不同观察点。</p>
+<p>这种分层让业务层可以把同一份字段信息交给 MySQL 和向量库。代价是新增字段要核对多处映射。最小项目可以先共享更少的对象，等持久层和业务层需要不同字段时再拆。</p>
+<h2 tabindex="-1">05.4　同一个字段为什么要写多次</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>顺序</th>
+<th>服务方法</th>
+<th>写入内容</th>
+<th>观察证据</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>_save_tables_to_meta_db</code></td>
+<td>表、列</td>
+<td>第一个 MySQL 事务</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>_save_column_info_to_qdrant</code></td>
+<td>字段名、描述、每个别名分别编码</td>
+<td>每个点携带同一列的 payload</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>_save_value_info_to_es</code></td>
+<td>仅选中字段的具体值</td>
+<td><code>column_id</code> 和值拼成 ID</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>_save_metrics_to_meta_db</code></td>
+<td>指标与依赖关系</td>
+<td>第二个 MySQL 事务</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>_save_metrics_to_qdrant</code></td>
+<td>指标名、描述和别名</td>
+<td>独立指标集合</td>
+</tr>
+</tbody>
+</table></div>
+<p>同一个值还有两个容易混淆的去处。第一步对每一列默认取至多 10 个去重示例，用于 examples。第三步只为 sync 为真的列取至多 100000 个去重值，生成 ValueInfo。两个查询都没有 ORDER BY，别假设前十个值的顺序稳定。关闭 sync 不会自动抹去 examples，也不会清理已经存在的旧索引。</p>
+<h2 tabindex="-1">05.5　动手观察一列的全部表示</h2>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py meta
+</code></pre>
+<p>在 <code>_save_tables_to_meta_db</code> 的 <code>column_infos.append(column_info)</code> 设置条件断点 <code>column_info.id == &quot;dim_region.region_name&quot;</code>。观察 column、column_info、column_types。第二个断点设在 <code>_save_value_info_to_es</code> 的 <code>value_infos.extend</code>，查看 current_values_infos。实验会走真实服务，仓储在内存里；SQLite 返回 TEXT，实际 MySQL 声明见建表脚本。</p>
+<details><summary>核对计数和身份关系</summary>
+<p>本地离线实验得到 5 张表、24 列、2 个指标、2 条依赖、98 个字段点、8 个指标点、75 个取值对象。region_name 一个名字、一段描述、三个别名，共五个字段点。Mapper 往返得到相等实体，不能据此声称已向真实 MySQL 提交。</p>
+<p><code>ValueInfo(id='dim_region.region_name.华北', value='华北', column_id='dim_region.region_name')</code>。字段取值的 ID、列的 ID 和地区业务编号 R004 是三件事。前两个用于检索元数据，第三个用于业务联表。</p>
+</details>
+<h2 tabindex="-1">05.6　合上资料再说一遍</h2>
+<p>独立操作：选 <code>dim_customer.member_level</code>，画出它由配置变成一条可检索取值的过程。指出哪些信息直接来自 YAML、哪些必须读 DW。</p>
+<ol>
+<li>为什么 sync 可以留在配置对象中，而 ColumnInfo 不必保留它？</li>
+<li>假如 Mapper 已经返回模型对象，却找不到对应行，下一步查哪一层？</li>
+<li>面试追问：字段向量已写入，ES 报错，第一段 MySQL 事务会被自动撤回吗？依据是什么？</li>
+<li>如果只修改 YAML 的指标依赖，线上召回会立刻改变吗？</li>
+</ol>
+<p>延伸阅读 · <a href="https://omegaconf.readthedocs.io/en/latest/structured_config.html">OmegaConf 结构化配置</a> · <a href="https://docs.sqlalchemy.org/en/20/orm/session_basics.html">SQLAlchemy 会话与事务</a></p>
+
+    <footer><a href="#04">← 上一课</a><a href="#06">下一课 · 为什么用三路检索 →</a></footer></article><article hidden data-page="06">
+    <div class="eyebrow">第 06 课　 /　 知识库与检索 <a href="06.md">Markdown 原文 ↗</a></div>
+    <h1>为什么用三路检索</h1>
+<blockquote>
+<p>P0 · 两次各 35 分钟 · 先画出三个问题，再对照输入和输出。目标是能定位“缺少关键字段”发生在哪一步。</p>
+</blockquote>
+<p>如果把全部五张表连同所有说明都交给模型，代码会更简单，这也是值得比较的基线。表多了，说明越来越长，名字相似的列可能互相干扰。检索增强生成（Retrieval-Augmented Generation，RAG）在生成前找相关材料。本项目主要找数据库结构、取值和业务定义。代价是额外的请求时间，以及关键线索可能在检索阶段丢失。</p>
+<h2 tabindex="-1">06.1　把一句话拆成三种不同的线索</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>线索</th>
+<th>要回答的问题</th>
+<th>目标对象</th>
+<th>检索方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>销售额、收入</td>
+<td>哪个物理字段能参与计算？</td>
+<td>ColumnInfo，fact_order.order_amount</td>
+<td>Qdrant 字段集合</td>
+</tr>
+<tr>
+<td>华北</td>
+<td>哪一列真的出现过这个值？</td>
+<td>ValueInfo，指回 region_name</td>
+<td>Elasticsearch 全文索引</td>
+</tr>
+<tr>
+<td>成交总额</td>
+<td>业务希望按哪个口径统计？</td>
+<td>MetricInfo，GMV 和它的依赖</td>
+<td>Qdrant 指标集合</td>
+</tr>
+</tbody>
+</table></div>
+<p>字段能告诉你有金额这一列。AOV 和 GMV 可以使用同一列，却需要不同的聚合。只找到金额列无法决定求和还是求平均。华北是地区取值，不能把它当成列名。三路候选最终要在同一条 SQL 中形成一致解释。</p>
+<h2 tabindex="-1">06.2　模型之前，程序做了什么</h2>
+<p>打开 <a href="../../../app/agent/nodes/extract_keywords.py">extract_keywords</a>。jieba 的 extract_tags 结合 TF-IDF（词频与逆文档频率）和词性筛选提取线索。可以先把它理解成：给当前文本的重要词更大权重，降低到处都常见的词的区分作用。程序还保留完整原句，避免切词把有用信息拆散。</p>
+<p>一次离线实测出现了“统计”“华北地区”“销售总额”和完整问题。集合去重后顺序不固定。此时未必有单独的“华北”。沿 <a href="../../../app/agent/nodes/recall_value.py">recall_value</a> 找到 <code>chain.ainvoke</code>，看 <a href="../../../prompts/extend_keywords_for_value_recall.prompt">取值扩词模板</a>。程序让模型按分支任务生成扩展词，再合并原始关键词。字段和指标分支也各有一个扩词请求。真实问数在生成 SQL 前就可能产生模型费用。</p>
+<h2 tabindex="-1">06.3　向量相似度在比较什么</h2>
+<p>Embedding 是把文本编码成一串数字的表示。这里的 BGE 是向量模型，TEI（Text Embeddings Inference）提供推理服务。构建时编码字段名、描述和别名。查询时用兼容的模型编码关键词，向量库比较查询向量与已存向量的方向。</p>
+<p>余弦相似度等于点积除以两个向量长度的乘积。用二维示意，查询 (1,0) 与候选 (3,4) 的分数是 3/5，和 (0,2) 的分数为 0。下方小实验只演示公式，分数不代表真实 BGE 的输出。</p>
+<div class="demo" id="cosine" aria-label="交互实验"></div>
+<p>看 <a href="../../../app/repositories/qdrant/column_qdrant_repository.py">字段仓储</a> 和 <a href="../../../app/repositories/qdrant/metric_qdrant_repository.py">指标仓储</a>。两个集合使用 COSINE。search 的默认阈值是 0.6，每个关键词至多请求 20 个点。一个字段有多个向量入口，同一个词的 20 个候选点不保证有 20 个不同字段。多个词的返回再合并，最终字段总数也未必小于等于 20。</p>
+<p><a href="../../../app/agent/nodes/recall_column.py">recall_column</a> 把 point.payload 还原出的实体按 <code>column_info.id</code> 去重。<code>set(keywords + result)</code> 去重的是检索输入，字典去重的是检索输出。当前这段逻辑没有把所有候选混在一起按分数重排。</p>
+<h2 tabindex="-1">06.4　为什么“华北”还要查 ES</h2>
+<p>倒排索引把“文档包含哪些词”反过来存成“词能找到哪些文档”。这里一条文档可以是一个 ValueInfo。打开 <a href="../../../app/repositories/es/value_es_repository.py">ValueESRepository</a>，查三个词：<code>value_index</code>、<code>ik_max_word</code>、<code>match</code>。索引与查询都使用配置的中文分析器。检索时搜索 value 文本，再读回整条文档的 column_id。</p>
+<p><code>match</code> 会分析文本，不能把它等同于 SQL 的精确相等。ES 的 min_score 和 Qdrant 的相似度阈值虽然都写了 0.6，评分机制不同。想比较两路检索应看各自对目标的命中与误召回，不能直接比较原始分数。</p>
+<h2 tabindex="-1">06.5　动手区分“命中一次”和“出现两次”</h2>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py trace
+</code></pre>
+<p>先看第一组 TRACE ok。打开 <a href="../lab.py">实验的 Index.search</a>，找“销售额”和“收入”。它们都被固定为命中同一列。预测 <code>retrieved_column_infos</code> 有几个对象，再找 trace 中 recall_column 的那一行。</p>
+<details><summary>对照结果与证据范围</summary>
+<p>只有 <code>fact_order.order_amount</code> 一个列 ID，值分支得到 <code>dim_region.region_name.华北</code>，指标分支得到 GMV。扩词和命中由脚本固定，真实节点执行了集合和字典去重。这能核对去重行为，不能说明真实向量模型一定把“收入”排到哪里。</p>
+<p>若联调环境可用，在 <code>recall_column</code> 的 for 循环查看 keyword、current_column_infos、column_info_map 的键。若需观察分数，到仓储 <code>query_points</code> 返回后查看 point.score，转成实体后该分数已不在返回列表里。只记录演示数据。</p>
+</details>
+<h2 tabindex="-1">06.6　合上资料再说一遍</h2>
+<p>独立操作：把问题换成“按会员等级统计成交额”，列一个最小必需字段集合。再想想这里有没有明确要筛选的会员等级值。没有显式筛选值时，取值召回为空未必是失败。</p>
+<ol>
+<li>同一字段建五个点，会增加哪些成本，解决什么问题？</li>
+<li>如果 ES 没命中华北，还有哪些路径可能给出正确结果？</li>
+<li>为什么图中三路并行，单个分支内的多个关键词仍可能逐个等待？</li>
+<li>面试追问：提高阈值后干扰字段减少，结果正确率却降低，怎样找证据？</li>
+</ol>
+<p>延伸阅读 · <a href="https://qdrant.tech/documentation/concepts/search/">Qdrant 检索</a> · <a href="https://www.elastic.co/guide/en/elasticsearch/reference/8.19/query-dsl-match-query.html">Elasticsearch match</a></p>
+
+    <footer><a href="#05">← 上一课</a><a href="#07">下一课 · 工作流怎样并行和分支 →</a></footer></article><article hidden data-page="07">
+    <div class="eyebrow">第 07 课　 /　 工作流与 SQL <a href="07.md">Markdown 原文 ↗</a></div>
+    <h1>工作流怎样并行和分支</h1>
+<blockquote>
+<p>P0 · 50 分钟 · 目标是能解释每个节点何时开始，读什么、写什么、下一步由谁决定。</p>
+</blockquote>
+<p>先想一种直观写法：提取关键词后，依次 await 三个检索函数，再合并结果。这样容易读，但检索之间不需要彼此的结果。LangGraph 在这里把步骤表示成节点，把执行先后表示成边，让可以同时进行的工作和分支决策都显式可见。</p>
+<h2 tabindex="-1">07.1　只读一张图的四处代码</h2>
+<p>打开 <a href="../../../app/agent/graph.py">graph.py</a>。按 <code>StateGraph</code>、<code>add_node</code>、<code>add_edge</code>、<code>add_conditional_edges</code> 的顺序读，最后找 <code>compile</code>。注册节点是在给可执行函数命名。编译完成以后，还要由查询服务传入问题、运行依赖，图才开始处理这一次请求。</p>
+<pre><code class="language-text">START → extract_keywords
+          ├─ recall_column ─┐
+          ├─ recall_value  ─┼→ merge_retrieved_info
+          └─ recall_metric ─┘        ├─ filter_table ──┐
+                                    └─ filter_metric ─┴→ add_extra_context
+                                                            ↓
+                                                       generate_sql
+                                                            ↓
+                                                       validate_sql
+                                            error 为 None ↙       ↘ 有错误
+                                                     run_sql ← correct_sql
+                                                        ↓
+                                                       END
+</code></pre>
+<p>下面点选不同情形，按一次“下一步”前进一轮。动画顺序按依赖关系分组，组内先后不代表一次实测耗时。</p>
+<div class="demo" id="graph" aria-label="交互实验"></div>
+<h2 tabindex="-1">07.2　把三种容易混淆的数据分清</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>生存用途</th>
+<th>举例</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../../../app/agent/state.py">DataAgentState</a></td>
+<td>本次查询逐步产生的业务数据</td>
+<td>query、keywords、table_infos、sql、error</td>
+</tr>
+<tr>
+<td><a href="../../../app/agent/context.py">DataAgentContext</a></td>
+<td>本次图执行可用的工具依赖</td>
+<td>embedding_client、dw_mysql_repository</td>
+</tr>
+<tr>
+<td><code>runtime.stream_writer</code> 发出的事件</td>
+<td>向调用者报告进度和结果</td>
+<td>type、step、status、data</td>
+</tr>
+</tbody>
+</table></div>
+<p>假设 <a href="../../../app/agent/nodes/recall_column.py">recall_column</a> 拿到一列。它的输入里已有 query 和 keywords。它通过 runtime.context 取向量客户端，然后返回 <code>{&quot;retrieved_column_infos&quot;: [...]}</code>。这个返回值是一部分状态更新。图保留先前问题，同时还会接收另两路各自的更新。writer 发出的“召回字段信息成功”不会把列对象自动传给下一节点。</p>
+<p>TypedDict 描述字典结构，运行时仍是普通字典。项目从 <code>DataAgentState(query=query)</code> 开始，许多键稍后才出现。当前注解把 error 写为 str，但成功路径实际返回 None，阅读静态提示时要结合节点行为。若自行改进，可以区分“尚未生成的键”和“已生成但值可为空的键”。</p>
+<h2 tabindex="-1">07.3　两次汇合为什么能工作</h2>
+<p>三个召回节点从同一个前驱出发、处在同一轮、分别写不同字段。LangGraph 在轮次之间应用更新，下一轮的合并节点看到它们的结果。两条过滤分支也分别写 table_infos 和 metric_infos。并行程序通常不能让两个节点无约定地覆盖同一键；若要累积结果，需要想清合并规则。</p>
+<p>当前代码用多条独立边连接这些等长分支。若以后在其中一路插入额外节点，不能仅凭图上“箭头汇合”就认定仍然只执行一次。应测试到达顺序、合并调用次数和缺键情况，必要时显式声明等待多前驱的边。</p>
+<p>举一个估算。三路分别用 100、300、200 毫秒，串行等待约 600 毫秒；理想并行约 300 毫秒，另加调度和资源争用。扩词、编码和数据库有可能共用受限资源。这个例子不能用作简历中的实际提速。</p>
+<h2 tabindex="-1">07.4　条件边的输入究竟是什么</h2>
+<pre><code class="language-python">lambda state: &quot;run_sql&quot; if state[&quot;error&quot;] is None else &quot;correct_sql&quot;
+</code></pre>
+<p>它读取状态，不看进度条颜色。修正节点结束后有一条固定边指向 run_sql。模型负责生成候选 SQL，Python 代码决定是否进入修正和何时停止。执行失败时没有下一轮自动规划。</p>
+<p><strong>实验。</strong> 先预测一次正常路径会经过几个业务节点，哪一个被跳过。再跑：</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py trace
+</code></pre>
+<details><summary>对照两条轨迹</summary>
+<p>TRACE ok 有 11 个业务节点，TRACE repair 有 12 个，分别只校验一次。START、END 是流程边界。输出中的 updates 来自节点更新，result 来自自定义事件。实验同时订阅这两类数据；正常 QueryService 只请求 custom，所以网页不会自动展示整份 state。</p>
+<p>这两条轨迹使用真实图和节点，初稿与修正 SQL 由固定回答提供。SQL 在内存库执行，不能据此推断 MySQL 优化器行为或真实模型纠错率。</p>
+</details>
+<h2 tabindex="-1">07.5　合上资料再说一遍</h2>
+<p>独立操作：遮住图，画出两组并行，再给出合并前至少五个 state 键。用另一种颜色标注工具、事件和业务数据。</p>
+<ol>
+<li>为什么只传入 query 就能启动图，直接调用生成节点却可能缺键？</li>
+<li>如果某路成功返回空列表，与抛异常有何区别？</li>
+<li>面试追问：只有五个串行步骤时，你会继续使用图吗？比较可调试性、控制成本和扩展需求。</li>
+</ol>
+<p>延伸阅读 · <a href="https://docs.langchain.com/oss/python/langgraph/graph-api">LangGraph 图与执行轮次</a> · <a href="https://docs.langchain.com/oss/python/langgraph/streaming">自定义流和状态更新</a></p>
+
+    <footer><a href="#06">← 上一课</a><a href="#08">下一课 · 从检索结果补出联表条件 →</a></footer></article><article hidden data-page="08">
+    <div class="eyebrow">第 08 课　 /　 工作流与 SQL <a href="08.md">Markdown 原文 ↗</a></div>
+    <h1>从检索结果补出联表条件</h1>
+<blockquote>
+<p>P0 · 50 分钟 · 本课只追一个问题。用户从未说出 region_id，生成 SQL 的模型从哪里知道两张表如何关联？</p>
+</blockquote>
+<p>先假设字段检索完全落空。值检索命中“华北”，指标检索命中 GMV。输入只剩两条线索。先别看答案，尝试写出能同时算金额、筛地区的最少四个字段。</p>
+<h2 tabindex="-1">08.1　手工运行一次合并</h2>
+<p>在 <a href="../../../app/agent/nodes/merge_retrieved_info.py">merge_retrieved_info.py</a> 搜索下表中的变量，按顺序停下来。下面是离线实验第一组输入的简化表示。</p>
+<pre><code class="language-python">retrieved_column_infos = []
+# 以下两行只展示会用到的字段
+value.column_id = &quot;dim_region.region_name&quot;
+metric.relevant_columns = [&quot;fact_order.order_amount&quot;]
+</code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>发生了什么</th>
+<th>纸上记录</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>建立 retrieved_column_infos_map</td>
+<td>按字段 ID 存对象</td>
+<td>当前为空</td>
+</tr>
+<tr>
+<td>遍历 relevant_columns</td>
+<td>缺金额列，用元数据库按 ID 取回</td>
+<td>增加 fact_order.order_amount</td>
+</tr>
+<tr>
+<td>遍历取值</td>
+<td>从 column_id 找到地区列，若 examples 缺华北则补上</td>
+<td>增加 dim_region.region_name</td>
+</tr>
+<tr>
+<td>按 table_id 分组</td>
+<td>用表名把字段归入两组</td>
+<td>订单表一列，地区表一列</td>
+</tr>
+<tr>
+<td>遍历现有表</td>
+<td>各查角色为主键或外键的列，补入未出现者</td>
+<td>两表都出现 region_id</td>
+</tr>
+<tr>
+<td>组装输出</td>
+<td>创建面向提示词的表、列和指标字典</td>
+<td>table_infos 与 metric_infos</td>
+</tr>
+</tbody>
+</table></div>
+<p>有一个很容易略过的细节。实体在候选字典中已存在时，节点会直接用它；不存在时才查询 meta。若向量 payload 中的字段说明过期，而 MySQL 内已经更新，这个分支可能继续使用旧副本。排错时要保留字段来源。</p>
+<h2 tabindex="-1">08.2　为什么补进了 customer_id，却没补客户表</h2>
+<p>打开 <a href="../../../app/repositories/mysql/meta/meta_mysql_repository.py">元数据仓储</a> 的 <code>get_key_columns_by_table_id</code>。它只在指定表内按 role 取键。订单表有 order_id、customer_id、product_id、date_id、region_id，这五个键都可能回来。合并节点遍历的是已入选的表，没有沿每个外键递归加入整张相关表。</p>
+<p>所以，<strong>补键只能修复已有候选表中的键缺失</strong>。如果两张表之间必须经过第三张桥接表，而那张表完全未被召回，不能保证这一步发现完整路径。项目在这个演示问题上依靠列名、字段描述和角色给模型足够的联表线索。</p>
+<h2 tabindex="-1">08.3　同一个 table_infos 为什么有不同长相</h2>
+<p>构建服务中的 <code>list[TableInfo]</code> 是业务实体列表，表和列分别保存。图状态里的 <code>list[TableInfoState]</code> 是给后续提示词使用的嵌套字典。看到同名变量时，先看函数，再看它怎样访问字段。</p>
+<pre><code class="language-python"># 构建期，访问实体属性
+table_info.name
+# 查询期，访问字典键
+table_info_state[&quot;columns&quot;][0][&quot;name&quot;]
+</code></pre>
+<p><a href="../../../app/agent/nodes/filter_table.py">filter_table</a> 把候选表序列化给模型，期望得到如下一份选择。程序只从现有候选里保留被点名的列。</p>
+<pre><code class="language-json">{&quot;fact_order&quot;:[&quot;order_amount&quot;,&quot;region_id&quot;],
+ &quot;dim_region&quot;:[&quot;region_name&quot;,&quot;region_id&quot;]}
+</code></pre>
+<p>如果模型点名不存在的列，列表推导不会凭空创建它。反过来，模型漏选 region_id，之前补的键仍然可能在此处消失。此函数还会直接改写每个表字典的 columns。想比较过滤前后，先做深复制或立即保存字段名。只把同一个对象放进另一个变量会共享可变内容。</p>
+<p><a href="../../../app/agent/nodes/filter_metric.py">filter_metric</a> 负责另一条分支，按指标名保留定义。两路过滤并不自动检查彼此一致性。<a href="../../../app/agent/nodes/add_extra_context.py">add_extra_context</a> 再拿系统当天日期、季度和数据库方言版本。演示订单集中在 2025 年一季度，问“本季度”跑出空结果时要先看基准日期。</p>
+<h2 tabindex="-1">08.4　实验：只改变两条线索</h2>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py merge
+</code></pre>
+<p>先猜三个场景是否有金额列。对于每次猜测，把答案写成“有或没有，因为哪条路径补进来”。在 <a href="../lab.py">lab.py</a> 找 <code>async def merge</code>，三组都提供同一个华北取值，区别在指标与直接召回列。</p>
+<details><summary>结果对照 · 把键列与度量列分开读</summary>
+<div class="table"><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>直接命中金额</th>
+<th>最终度量字段</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GMV</td>
+<td>否</td>
+<td>order_amount</td>
+</tr>
+<tr>
+<td>AOV</td>
+<td>否</td>
+<td>order_quantity</td>
+</tr>
+<tr>
+<td>AOV</td>
+<td>是</td>
+<td>order_amount 和 order_quantity</td>
+</tr>
+</tbody>
+</table></div>
+<p>三组地区表都有 region_name 和 region_id。AOV 后两组解释了为什么元数据依赖写错，最终却不一定答错。直接字段召回可能补回金额。这里尚未过滤、生成或执行 SQL，不能把上下文差异直接当成正确率差异。</p>
+</details>
+<p>再运行 <code>.\.venv\Scripts\python.exe docs\learning\lab.py trace</code>。比较 merge_retrieved_info 与 filter_table 两行。把最终留下的四列分成计算、过滤和联表三种职责。调试时在合并节点调用 <code>get_column_info_by_id</code> 的两处停下，看清一次是由指标触发，另一次是由取值触发。</p>
+<h2 tabindex="-1">08.5　合上资料再说一遍</h2>
+<p>独立操作：把“华北”改成“黄金会员”，用 <code>dim_customer.member_level</code> 画出对应的取值、字段、表、关联键。提示：先在 <a href="../../../docker/mysql/dw.sql">dw.sql</a> 核对数据库里的真实取值到底是“黄金”还是“黄金会员”。</p>
+<ol>
+<li>华北已在 examples 中时，合并还会再追加一份吗？</li>
+<li>如果仓储按 ID 查不到列、返回 None，后续哪些属性访问会先出问题？</li>
+<li>面试追问：如果指标保留了，依赖列却被表过滤删掉，你会在哪一层加一致性检查？用什么用例验证？</li>
+</ol>
+<details><summary>变式题检查点</summary>
+<p>地区条件换成会员等级后，取值应为“黄金”，找到 dim_customer.member_level，订单表和客户表按 customer_id 关联。若元数据缺失，仓储允许返回 None，合并节点却会读取 examples 或 table_id。可把缺失 ID 明确记入异常，或把候选标记为不可用。两种设计对可用性和误答风险有不同取舍，尚需实验。</p>
+</details>
+
+    <footer><a href="#07">← 上一课</a><a href="#09">下一课 · 模型如何写 SQL 和修错 →</a></footer></article><article hidden data-page="09">
+    <div class="eyebrow">第 09 课　 /　 工作流与 SQL <a href="09.md">Markdown 原文 ↗</a></div>
+    <h1>模型如何写 SQL 和修错</h1>
+<blockquote>
+<p>P0 · 50 分钟 · 先判断模型拿到了什么，再判断数据库允许什么，最后判断业务要什么。三次判断各用一份证据。</p>
+</blockquote>
+<p>你收到一个销售额结果 82，日志还写了“SQL 语法正确”。先找列名，再找错误处理路径。数据库可以正确计算一个错误的问题。</p>
+<h2 tabindex="-1">09.1　先看模型看到的输入</h2>
+<p>打开 <a href="../../../app/agent/nodes/generate_sql.py">generate_sql.py</a> 和 <a href="../../../prompts/generate_sql.prompt">生成模板</a>。<a href="../../../app/prompt/prompt_loader.py">load_prompt</a> 从项目根目录的 prompts 读取模板。表、指标、日期和数据库信息分别转成 YAML，原始问题保留为字符串。模板把这五项放到对应位置。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>模板变量</th>
+<th>本题可能带入的内容</th>
+<th>缺失时的风险</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>query</td>
+<td>统计华北地区的销售总额</td>
+<td>不知道目标范围</td>
+</tr>
+<tr>
+<td>table_infos</td>
+<td>列名、角色、类型、示例</td>
+<td>编造列名或缺联表条件</td>
+</tr>
+<tr>
+<td>metric_infos</td>
+<td>GMV 定义与依赖</td>
+<td>同名业务指标口径不一</td>
+</tr>
+<tr>
+<td>date_info</td>
+<td>应用所在机器的日期与季度</td>
+<td>相对时间解释错误</td>
+</tr>
+<tr>
+<td>db_info</td>
+<td>数据库方言和版本</td>
+<td>日期函数、语法不兼容</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>chain = prompt | llm | output_parser</code> 用 LangChain 的组合语法把上一步输出交给下一步。<code>ainvoke</code> 异步调用一次链。扩词阶段用 JsonOutputParser 处理结构化结果，SQL 阶段用 StrOutputParser 得到文本。得到字符串不代表它只有一条只读语句。模板对格式的要求仍需要程序验证。</p>
+<h2 tabindex="-1">09.2　拆开“校验成功”的两种含义</h2>
+<p><a href="../../../app/repositories/mysql/dw/dw_mysql_repository.py">数仓仓储</a> 的 validate 在 SQL 前加 EXPLAIN 并交给数据库。成功意味着数据库能为这条语句完成相应的解释工作。项目没有读取计划并做成本阈值判断。数据库也不知道用户问的是金额还是件数。</p>
+<p><a href="../../../app/agent/nodes/validate_sql.py">校验节点</a> 有两层异常处理。内层检查成功时返回 <code>{&quot;error&quot;: None}</code>。捕获数据库异常时，节点把错误文字写入 error，此时进度事件仍可能是 success。这里的 success 说明这个节点交出了处理结果。图中的条件边检查 state.error。</p>
+<pre><code class="language-text">生成 → 校验 ── error 为 None ─────────→ 执行
+            └─ error 是错误文字 → 校正 ─→ 执行
+</code></pre>
+<p><a href="../../../app/agent/nodes/correct_sql.py">校正节点</a> 接收原 SQL、具体错误和问题上下文，返回更新后的 sql。它没有再进入校验。旧 error 可能留在 state 中，<a href="../../../app/agent/nodes/run_sql.py">执行节点</a> 只读取 sql。运行失败则发进度错误并向上抛出异常。若数据库暂时不可达，校验内层也可能把连接故障交给模型改写 SQL。排查时要读原始错误类别。</p>
+<h2 tabindex="-1">09.3　实验：四条路径，先猜终态</h2>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py http
+</code></pre>
+<p>同一个问题，固定四种模型行为。ok 返回金额求和，wrong 把列换成数量，repair 先用不存在的列再改对，fail 修正后仍用不存在的列。试着先判断各组 HTTP 状态、是否经过校正、最后一条事件。</p>
+<div class="demo" id="cases" aria-label="交互实验"></div>
+<details><summary>实验答案 · 先检查错误如何传播，再看金额</summary>
+<div class="table"><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>合法请求 HTTP</th>
+<th>校正</th>
+<th>最后事件</th>
+<th>业务结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ok</td>
+<td>200</td>
+<td>无</td>
+<td>result 41099.5</td>
+<td>与参考值一致</td>
+</tr>
+<tr>
+<td>wrong</td>
+<td>200</td>
+<td>无</td>
+<td>result 82</td>
+<td>执行成功，答错</td>
+</tr>
+<tr>
+<td>repair</td>
+<td>200</td>
+<td>一次</td>
+<td>result 41099.5</td>
+<td>更正后与参考值一致</td>
+</tr>
+<tr>
+<td>fail</td>
+<td>200</td>
+<td>一次</td>
+<td>error，列不存在</td>
+<td>未交付结果</td>
+</tr>
+</tbody>
+</table></div>
+<p>四组内附的空对象请求都收到 422，别把它和随后合法请求混在一起。wrong 的替身故意生成一个未在过滤后上下文保留、但原表确实存在的列，验证“仅允许使用给定字段”的文字约束没有在这里被强制实施。实验使用 SQLite 的 EXPLAIN，真实 MySQL 的报错文本和执行计划可能不同。</p>
+</details>
+<p>用 <code>lab.py trace</code> 看两条图轨迹，记录 generate_sql、validate_sql 和 correct_sql 各自返回的字典。若想定位数据库错误发生在校验还是执行，分别在实验的 DW.validate 和 DW.run 断下，观察 SQL 是否发生变化。不要在真实业务库运行未审查的模型输出。</p>
+<h2 tabindex="-1">09.4　如果让你设计下一版</h2>
+<p>把生成的 SQL 当作待检查的输入。可考虑专用只读账号、允许的表和字段、单条查询语法检查、超时和结果上限。限制返回行数不保证查询代价很低。演示项目未提供完整生产防护，提示词不能替代数据库权限。</p>
+<p>若只考虑纠错，先区分可修的名称或语法问题、需要澄清的业务歧义和服务不可用。对可修问题给一次修正预算，修正后再校验，耗尽预算时明确返回失败。画出停止条件，避免校验和修正互相无限调用。这是设计练习，当前代码未实现这条复验边。</p>
+<h2 tabindex="-1">09.5　合上资料再说一遍</h2>
+<p>独立操作：为“订单数”和“商品件数”各写一条能执行的查询，选一笔购买数量大于 1 的订单作反例。说明哪一种自动检查能区分它们。</p>
+<ol>
+<li>StrOutputParser 能验证 SQL 的哪些性质？</li>
+<li>为什么校验节点显示 success，下一步却是校正？</li>
+<li>面试追问：如果模型生成的 SQL 只读，但扫描数据量很大，怎么限制代价并测试？</li>
+<li>为什么不能把四组人工固定的结果当成模型准确率？</li>
+</ol>
+<p>延伸阅读 · <a href="https://dev.mysql.com/doc/refman/8.0/en/explain.html">MySQL 8.0 EXPLAIN</a></p>
+
+    <footer><a href="#08">← 上一课</a><a href="#10">下一课 · 网页为什么能逐步显示进度 →</a></footer></article><article hidden data-page="10">
+    <div class="eyebrow">第 10 课　 /　 交付与测试 <a href="10.md">Markdown 原文 ↗</a></div>
+    <h1>网页为什么能逐步显示进度</h1>
+<blockquote>
+<p>P1 · 35 分钟 · 读完能从后端的一次 writer 调用追到 React 页面，解释用户停止接收时还有哪些工作可能继续。</p>
+</blockquote>
+<p>如果接口等到数据库查询结束才返回整份 JSON，用户在此之前看不到程序做到哪一步。这里用 SSE（Server-Sent Events，服务器发送事件）持续传输有边界的文本。当前系统传输的是节点进度和表格结果，模型输出的每个字并没有直接推到页面。</p>
+<h2 tabindex="-1">10.1　一条消息经过五次交接</h2>
+<p>从 <a href="../../../app/agent/nodes/run_sql.py">run_sql</a> 最后几行出发，按下列方向阅读。注意前端关心的 result 是从 writer 发出的，这个节点没有把表格作为一个名叫 result 的图状态键返回。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>位置</th>
+<th>输入</th>
+<th>交给下游</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>节点 writer</td>
+<td>数据库返回的字典列表</td>
+<td><code>{&quot;type&quot;:&quot;result&quot;,&quot;data&quot;:[...]}</code></td>
+</tr>
+<tr>
+<td>graph.astream</td>
+<td>stream_mode 选 custom</td>
+<td>一条 Python 事件对象</td>
+</tr>
+<tr>
+<td><a href="../../../app/services/query_service.py">QueryService</a></td>
+<td>json.dumps，保留中文</td>
+<td>带 data 前缀和两个换行的文本</td>
+</tr>
+<tr>
+<td><a href="../../../app/api/routers/query_router.py">路由</a></td>
+<td>异步生成器</td>
+<td>text/event-stream 响应</td>
+</tr>
+<tr>
+<td><a href="../../../frontend/src/lib/agentApi.ts">streamQuery</a></td>
+<td>一次或多次读取的字节</td>
+<td>解析后的事件交给 onEvent</td>
+</tr>
+</tbody>
+</table></div>
+<p>下面是格式示例。每条消息末尾保留空行。服务端使用 <code>default=str</code>，一些 JSON 原本不支持的值可能变成字符串，比较金额时别直接比较显示文本。</p>
+<pre><code class="language-text">data: {&quot;type&quot;:&quot;progress&quot;,&quot;step&quot;:&quot;执行SQL&quot;,&quot;status&quot;:&quot;running&quot;}
+
+data: {&quot;type&quot;:&quot;result&quot;,&quot;data&quot;:[{&quot;sales&quot;:41099.5}]}
+
+</code></pre>
+<h2 tabindex="-1">10.2　一次 read 为什么未必等于一条消息</h2>
+<p>网络返回的字节块可以刚好切在中文字节之间，也可以包含两条完整事件和第三条的一半。<code>TextDecoder</code> 的流式解码先把不完整的字符留到下次，随后文本缓冲区按两个换行分割，<code>chunks.pop()</code> 保留还没确定结束的尾部。读取结束时还要完成解码并处理最后一段。</p>
+<div class="demo" id="sse" aria-label="交互实验"></div>
+<p>在 <a href="../../../frontend/src/lib/agentApi.ts">agentApi.ts</a> 找 <code>parseSseChunk</code>。它将以 data 开头的行取出来后解析 JSON。解析异常会转成前端生成的 error。后端也可以直接发 error，排错时先看原始响应。当前分隔逻辑与本项目服务端产生的 LF 空行相配；换服务端时应增加不同换行格式、残缺事件和多事件同块的测试。</p>
+<h2 tabindex="-1">10.3　一条请求对应哪一条聊天消息</h2>
+<p>在 <a href="../../../frontend/src/App.tsx">App.tsx</a> 找 <code>assistantId</code>。发出问题时页面为当次回复留位置，状态更新时按 ID 找到对应消息。progress 通过 upsertStep 更新进度，result 保存结果并结束，error 进入失败状态。数据最后交给 <a href="../../../frontend/src/components/ResultTable.tsx">结果组件</a>。React 在状态变化时更新页面。</p>
+<p>为什么用 fetch？这个请求要通过 POST 传含 query 的 JSON，同时读取返回流。这里现成的请求函数已经处理了请求体和 AbortSignal。浏览器中止接收时，前端走 AbortError 分支。服务端何时察觉断开、图任务是否取消、数据库查询是否终止要分层观察。仅凭“已停止本次查询”这句界面文案无法证明数据库已停止。</p>
+<h2 tabindex="-1">10.4　动手把响应压缩成证据</h2>
+<p>在 PowerShell 运行。筛选仅用于读输出，想看中间步骤时去掉管道。</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\lab.py http |
+  Select-String 'HTTP |422|text/event-stream|&quot;type&quot;: &quot;result&quot;|&quot;type&quot;: &quot;error&quot;'
+</code></pre>
+<p>预测 fail 是否会看到 result。若已有演示服务并愿意调用模型，浏览器按 F12，选择网络面板，发送华北问题，找到 query 请求，对照 Payload、响应头和响应内容。检查请求中是否有上一次对话，响应中是否直接给出了 SQL。真实 SQL 请在本地后端日志里查看。</p>
+<details><summary>读完输出再展开</summary>
+<p>fail 返回 HTTP 200，流末尾有 error，没有 result。路由已经开始响应，后续图异常由服务捕获并序列化。若浏览器直接收到非成功 HTTP 状态，前端会在读取正文流之前走另一条错误路径。生产接口当前的查询结果事件只有数据，没有附带生成 SQL。</p>
+</details>
+<h2 tabindex="-1">10.5　合上资料再说一遍</h2>
+<p>独立操作：画出一条进度事件和一条最终事件的传输路径，标出 Python 字典变成文本、文本重新变成对象的位置。</p>
+<ol>
+<li>为什么不能对每一次 read 出来的内容直接 JSON.parse？</li>
+<li>进度条成功但没有 result，可能有哪些不同原因？</li>
+<li>面试追问：你会如何分别测量首条进度、首个结果和最终完成的耗时？</li>
+</ol>
+<p>延伸阅读 · <a href="https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events">MDN 事件流格式</a></p>
+
+    <footer><a href="#09">← 上一课</a><a href="#11">下一课 · 测试与可靠性 →</a></footer></article><article hidden data-page="11">
+    <div class="eyebrow">第 11 课　 /　 交付与测试 <a href="11.md">Markdown 原文 ↗</a></div>
+    <h1>测试与可靠性</h1>
+<blockquote>
+<p>P0 排错 · P1 测试工程 · 60 分钟。目标是从一次失败中留下能重复运行的证据，并说清每项测试覆盖到哪里。</p>
+</blockquote>
+<p>“我执行过了”缺少三个要素：给了什么输入、观察了什么输出、拿什么判定正确。这一课先拆一条已有测试，再自己写一条会抓住错误的回归测试。</p>
+<h2 tabindex="-1">11.1　为什么只返回两个数的向量也能用于测试</h2>
+<p>打开 <a href="../../../tests/test_embedding_client_manager.py">test_embedding_client_manager.py</a>。找到 ThreadingHTTPServer、requests、embed_query、aembed_documents 和 finally。测试在本机回环地址开临时端口，伪装成推理端点，只记录收到的请求，返回两维固定结果。</p>
+<ul>
+<li><strong>准备</strong>：把客户端配置指向临时端口。临时端点不需要模型权重。</li>
+<li><strong>执行</strong>：分别调用同步和异步的文档、查询编码方法。</li>
+<li><strong>断言</strong>：检查返回值、实际路径和输入内容，包括换行是否按预期处理。</li>
+<li><strong>清理</strong>：停止服务器、等待线程、关闭资源。失败后也应释放端口。</li>
+</ul>
+<p>在根目录运行这一项。若当前副本缺少 tests 文件，用下节离线实验继续。</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_embedding_client_manager.py -v
+</code></pre>
+<p>成功标志是测试完成且末尾为 OK。它覆盖了 <a href="../../../app/clients/embedding_client_manager.py">客户端管理器</a> 到本地模拟 HTTP 端点的适配。没有检查真实 BGE 的维度、向量质量或 Qdrant 中的相似度排名。小型测试的价值来自能把定位范围缩到一个接口。</p>
+<h2 tabindex="-1">11.2　从局部到整条链路</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>想证明什么</th>
+<th>最小输入和观察</th>
+<th>仍然缺哪一层</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>字段映射保留了业务信息</td>
+<td>ColumnInfo 映射往返相等</td>
+<td>数据库写入与事务</td>
+</tr>
+<tr>
+<td>合并能补键</td>
+<td>只传华北取值和 GMV，检查列</td>
+<td>真实召回质量</td>
+</tr>
+<tr>
+<td>校正后还会执行</td>
+<td>trace 观察 update 顺序与校验次数</td>
+<td>真实模型纠错</td>
+</tr>
+<tr>
+<td>HTTP 流会报告失败</td>
+<td>http 的 fail 末尾 error</td>
+<td>真实代理和网络缓冲</td>
+</tr>
+<tr>
+<td>最终答案符合口径</td>
+<td>同库、同时间范围的参考 SQL</td>
+<td>更大题集上的泛化能力</td>
+</tr>
+</tbody>
+</table></div>
+<p>读 <a href="../lab.py">lab.py</a> 的 classroom 和 fixed_model。它只在独立脚本进程里替换模型引用，禁用应用文件日志，给每个需要模型的节点固定回答。构建时使用内存仓储，输入取自真实样例。<code>trace</code> 走真实图，<code>http</code> 额外覆盖真实路由。这些证据相互补充，不能合并成“生产环境已经跑通”。</p>
+<h2 tabindex="-1">11.3　写一条能抓住错误的测试</h2>
+<p>先设计预期。题意是华北销售额。有人把 order_amount 改成 order_quantity，返回列仍叫 sales。只断言“存在 sales 列”能防住吗？</p>
+<p>在根目录 PowerShell 运行以下内存测试。它故意使用错误版本，第一次应看到失败。把 <code>CASES[&quot;wrong&quot;]</code> 改为 <code>CASES[&quot;ok&quot;]</code> 后再运行，观察同一个断言如何通过。无需改动项目文件。</p>
+<pre><code class="language-powershell">@'
+import unittest
+from docs.learning.lab import CASES, warehouse
+
+class CheckSales(unittest.TestCase):
+    def test_money(self):
+        db = warehouse()
+        self.addCleanup(db.close)
+        value = db.execute(CASES[&quot;wrong&quot;]).fetchone()[&quot;sales&quot;]
+        self.assertAlmostEqual(value, 41099.50, places=2)
+
+unittest.main()
+'@ | .\.venv\Scripts\python.exe -
+</code></pre>
+<details><summary>失败是预期的一部分</summary>
+<p>第一版拿到 82，差距远超过金额容差。第二版返回 41099.5。硬编码的参考值依赖当前原始数据。正式评测要锁定数据版本，核验题意与参考 SQL，另加时间子集、空结果和联表重复等样本。本测试只比较查询结果，没有验证模型如何得到 SQL。</p>
+</details>
+<p>第二次练习只给方向：把 WHERE 地区换成样例中不存在的名字，比较 COUNT(*) 和 SUM。先预测是 0、空表还是一行 NULL。结合 UI 文案，决定业务希望展示哪一种情况。</p>
+<h2 tabindex="-1">11.4　构建一半失败怎么办</h2>
+<p>回到 <a href="../../../app/services/meta_knowledge_service.py">构建服务</a>。第一段事务写表和字段，后续逐个写外部索引，第二段事务处理指标。某次 ES 批量请求异常时，先查已经提交的记录和集合状态。即使批请求本身成功，仍需关注单条写入的错误。<a href="../../../app/repositories/es/value_es_repository.py">ES 仓储</a> 当前直接等待 bulk 调用，检查代码有没有逐项读取返回值。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>存储</th>
+<th>目前识别同一条信息的方式</th>
+<th>重试时优先确认</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MySQL</td>
+<td>实体 ID，仓储 add_all</td>
+<td>既有 ID 与本次输入是否冲突</td>
+</tr>
+<tr>
+<td>Qdrant</td>
+<td>每次建点生成新的 UUID</td>
+<td>业务字段相同的点是否重复</td>
+</tr>
+<tr>
+<td>ES</td>
+<td>列 ID 和取值组合成文档 ID</td>
+<td>同 ID 更新、部分失败与旧值残留</td>
+</tr>
+</tbody>
+</table></div>
+<p>幂等性指同一意图执行多次，最终效果和执行一次一致。候选设计可以用“字段 ID + 文本种类 + 别名内容 + 版本”生成稳定的向量点标识。仍要决定移除别名时如何删旧点、同一批读者看到哪个版本、失败如何恢复。以上是改造思路。</p>
+<p><strong>隔离实验设计。</strong> 用假的 ES 仓储在 index 时抛出一次受控异常，记录在此之前调用过的 save、upsert 及其顺序。这个实验只能验证调用顺序。要验证真实回滚和重复写入，另建隔离库和集合，检查前后主键、点数、文档 ID 及失败明细。不要在现有卷里模拟事故。</p>
+<h2 tabindex="-1">11.5　合上资料再说一遍</h2>
+<p>独立操作：为“模型输出缺失字段，修正后仍错误”写出三个断言，分别覆盖校验次数、最后事件和是否有结果。对照 <a href="../lab.py">http 实验</a> 的断言，再想能否增加一条禁止提前发 result 的检查。</p>
+<ol>
+<li>为什么一个通过的模拟测试仍可能对应真实服务故障？</li>
+<li>一次批量写入没有抛异常，怎样验证每条数据真的成功？</li>
+<li>面试追问：构建结束后数据条数恰好正确，如何检查内容是否还是旧版本？</li>
+</ol>
+<p>延伸阅读 · <a href="https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-bulk.html">Elastic Bulk 响应与单项错误</a> · <a href="https://docs.sqlalchemy.org/en/20/orm/session_basics.html">SQLAlchemy Session</a></p>
+
+    <footer><a href="#10">← 上一课</a><a href="#12">下一课 · 独立改造与模拟面试 →</a></footer></article><article hidden data-page="12">
+    <div class="eyebrow">第 12 课　 /　 个人项目 <a href="12.md">Markdown 原文 ↗</a></div>
+    <h1>独立改造与模拟面试</h1>
+<blockquote>
+<p>P0 · 建议分三次完成：先复现一个矛盾，再设计对照，最后用证据讲自己的工作。这里提供题目与工具，保留方案和改动给你完成。</p>
+</blockquote>
+<p>如果面试官只问“你做了什么”，从一行值得检查的配置开始，比报一串组件名称更容易讲清个人判断。打开 <a href="../../../conf/meta_config.yaml">meta_config.yaml</a> 最后的两个指标，暂时不要改动。</p>
+<h2 tabindex="-1">12.1　先把怀疑写成可以证伪的句子</h2>
+<p>AOV 的文字定义是平均订单金额，依赖却列出 order_quantity。在当前样例一行一单的前提下，华北参考值为 41099.50 ÷ 19，约 2163.13 元。82 ÷ 19 约为 4.32 件。金额和件数的单位不同，程序可以把两者都算成浮点数。</p>
+<p>不要直接下结论说“配置修正会提高回答正确率”。拆成两条假设。</p>
+<ol>
+<li><strong>局部假设</strong>：若指标命中 AOV，直接字段召回缺失金额列，那么修改指标依赖能改变合并后的字段集合。</li>
+<li><strong>整体假设</strong>：相同问题和数据下，修正依赖能让更多题的最终结果与参考答案一致，且不会让其他题退步。</li>
+</ol>
+<p>第一条用固定召回输入就能观察；第二条需要面对真实模型和检索的波动。先运行 <code>.\.venv\Scripts\python.exe docs\learning\lab.py merge</code>。它比较当前口径下的三种输入，尚未实现或评估你提出的修复。</p>
+<h2 tabindex="-1">12.2　自己设计第一项改动</h2>
+<p>从 <a href="../lab.py">merge 实验</a> 复制一个最小用例到独立练习文件。固定同一指标名、问题、实际取值和表信息。只改变 AOV 的 relevant_columns。建议做四格实验，先填预测，再填观察。</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th>处理</th>
+<th>未直接召回金额列</th>
+<th>已直接召回金额列</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>旧依赖</td>
+<td>填合并后的度量字段</td>
+<td>填合并后的度量字段</td>
+</tr>
+<tr>
+<td>新依赖</td>
+<td>填合并后的度量字段</td>
+<td>填合并后的度量字段</td>
+</tr>
+</tbody>
+</table></div>
+<details><summary>方向提示 · 只在卡住时展开</summary>
+<p>复制一份指标对象，构造新的依赖列表，避免两个组共用可变对象。逐组传给真实 merge_retrieved_info，保存 fact_order 的列名集合。对比时先看金额列是否存在，再看无关的数量列是否被引入。不要用真实索引做这个局部实验。</p>
+</details>
+<details><summary>进一步提示 · 怎样做端到端对照</summary>
+<p>修改 YAML 不会自动刷新旧快照。生成独立的基线和改进环境，或在同一隔离环境用可恢复快照逐组运行。保证 MySQL 指标关系与 Qdrant 指标 payload 对应同一版本。固定数据、模型名与版本、提示词、检索参数和重复次数。对相同题保留两组结果，并交错运行顺序，减少时间因素影响。真实模型可能计费，先估算请求次数。</p>
+</details>
+<p>也可换题。候选二是校正后的复验与次数上限，重点测错误 SQL 是否还会到达 run。候选三是可重复构建，重点测同一输入跑两次后的 ID、内容、数量及删除旧别名后的残留。一次只做一个清晰问题。</p>
+<h2 tabindex="-1">12.3　拿到自己的第一份评测表</h2>
+<p><a href="../cases.csv">题集 cases.csv</a> 有 6 道平均金额题 A1～A6 和 6 道对照题 C1～C6。dev 8 题用于调试，holdout 4 题留到方案冻结后。它们是小规模练习，部分问题共享地区和写法；不能据此推断其他数据集或生产效果。若要保留盲测价值，先别展开全部参考 SQL 或运行 reference。</p>
+<p>根目录 PowerShell。以下命令只输出空白模板。在 VS Code 新建一个自己的 UTF-8 文件，如 <code>my-results.csv</code>，复制模板，每题保留一行。不要把密钥、完整请求或私有数据放进记录。</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\score.py
+</code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th>列</th>
+<th>规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>version、run</td>
+<td>如 baseline 与 1。每种版本每轮单独计分</td>
+</tr>
+<tr>
+<td>id</td>
+<td>与题集一致，同一轮不可重复</td>
+</tr>
+<tr>
+<td>status</td>
+<td>成功返回单值记 ok，执行失败记 error，超时记 timeout</td>
+</tr>
+<tr>
+<td>value</td>
+<td>成功时填纯数字，不含千分位、单位和货币符号。错误可留空</td>
+</tr>
+<tr>
+<td>note</td>
+<td>记录第一个可疑环节，复杂说明另存脱敏证据</td>
+</tr>
+</tbody>
+</table></div>
+<p>收集全部 12 题后再评分。保留两版结果时，在同一 CSV 末尾追加新版本的 12 行，表头只留一份。每组必须完整，不能把难题删掉。下面第二句会显示参考答案，等方案冻结再运行。</p>
+<pre><code class="language-powershell">.\.venv\Scripts\python.exe docs\learning\score.py .\my-results.csv
+.\.venv\Scripts\python.exe docs\learning\lab.py reference
+</code></pre>
+<p><a href="../score.py">score.py</a> 在原始样例的 SQLite 副本执行题集里的参考查询。它只读结果数字和状态，不执行模型 SQL。金额按分四舍五入，件数和订单数精确比较。每组报告执行题数、正确题数和未通过的题号。它没有验证你抄录的状态，也不检查答案是否碰巧相同。若本机数据库已变更，重新生成同库参考值，不能直接套这份评分。分组表格、多行和空结果需要另设判定规则。</p>
+<h2 tabindex="-1">12.4　用逐题证据解释结果</h2>
+<p>假设某一轮 12 题中有 10 题执行成功，其中 8 题答案正确。执行成功率是 10/12，结果正确率是 8/12；8/10 只表示在已执行题中的条件正确率。以上数字仅用于说明分母。实际报告先分开开发题和留出题，再看平均金额题与对照题有没有不同变化。</p>
+<p>每道失败题用这一行顺序定位最早异常：</p>
+<pre><code class="language-text">目标字段 → 原始召回 → 合并后 → 过滤后 → SQL → 数据库结果 → 页面展示
+</code></pre>
+<ul>
+<li>缺金额列从合并前就开始，查召回与指标依赖。</li>
+<li>合并时有，过滤后没了，检查过滤结果和最终上下文。</li>
+<li>最终上下文正确，SQL 用了错误函数，查看提示词和模型输出。</li>
+<li>SQL 一致但结果不同，核对数据库版本、数据快照和时间范围。</li>
+<li>两版都答对时，检查原本是否已由另一条路径补齐。没有提升也是可以复验的结论。</li>
+</ul>
+<h2 tabindex="-1">12.5　把一次练习变成能讲清楚的项目</h2>
+<p><strong>独立实现挑战。</strong> 新建一份练习，不看原图写一个最小问数程序。先支持两个固定问法、两张表、一个取值映射。用确定性规则选择字段和聚合，接入内存库，给出正常、空结果、未知问题三类测试。记录与原项目相比省去了什么，以及换问法后哪一层最先失效。进阶时再用可替换的检索和生成接口接入模型。规则版不能宣称已具备模型泛化能力。</p>
+<p><strong>90 秒介绍。</strong> 前 15 秒说业务与来源。接下来 25 秒说一笔订单和两条流程。再用 35 秒讲自己发现的矛盾、候选方案、实现和证据。最后 15 秒主动提一个失败样例和局限。没有数据就讲已验证到哪一层。</p>
+<p>提交给自己的一套材料应包括架构图、个人提交差异、可运行测试、逐题记录、改进前后表和失败复盘。明确标出原项目实现、自己复现、独立改动、AI 提供的实验工具。下方只是一份待填的句式。</p>
+<blockquote>
+<p>在 Shopkeeper Agent 学习项目中，我通过〔证据〕定位〔问题〕，独立完成〔可核对的改动〕。在〔固定条件〕下，留出题中〔真实结果〕。当前仍受〔限制〕影响。</p>
+</blockquote>
+<h2 tabindex="-1">12.6　毕业答辩</h2>
+<p>先只回答第一问。后面每问用一个具体文件、查询或实验支撑。若想练真实追问，把你的第一段回答发给导师，让导师按你的用词继续问。</p>
+<ol>
+<li>如果只有五张表，为什么要引入检索？你的基线是什么？</li>
+<li>为什么改了依赖字段，最终答案可能完全没变？</li>
+<li>哪个失败样例让你改变了设计？如果再做一次，怎样排除偶然因素？</li>
+<li>这次工作中，哪些是原项目的，哪些是你自己实现和验证的？</li>
+</ol>
+<details><summary>自评 · 什么时候可以把这项工作写进简历</summary>
+<p>能现场演示、定位到自己的代码、说明评测分母、给出失败样例和没有验证的边界，再开始写。能跟着脚本跑通是复现证据。独立实现和设计能力还需要自己的代码、决策与可复验的对照。</p>
+</details>
+
+    <footer><a href="#11">← 上一课</a><a href="../index.html#plan">回到验收清单 →</a></footer></article>
+</main></div>
+<script type="application/json" id="totals">[{"region": "华东", "m": 1, "n": 16, "units": 50, "sales": 54924.0}, {"region": "华东", "m": 2, "n": 11, "units": 51, "sales": 17508.0}, {"region": "华东", "m": 3, "n": 17, "units": 134, "sales": 34941.0}, {"region": "华中", "m": 1, "n": 4, "units": 5, "sales": 11397.0}, {"region": "华中", "m": 2, "n": 3, "units": 7, "sales": 6523.0}, {"region": "华中", "m": 3, "n": 5, "units": 71, "sales": 11037.0}, {"region": "华北", "m": 1, "n": 6, "units": 13, "sales": 4021.0}, {"region": "华北", "m": 2, "n": 6, "units": 33, "sales": 8827.5}, {"region": "华北", "m": 3, "n": 7, "units": 36, "sales": 28251.0}, {"region": "华南", "m": 1, "n": 9, "units": 56, "sales": 28096.5}, {"region": "华南", "m": 2, "n": 9, "units": 37, "sales": 29352.5}, {"region": "华南", "m": 3, "n": 8, "units": 39, "sales": 12753.0}, {"region": "西南", "m": 1, "n": 5, "units": 25, "sales": 10592.0}, {"region": "西南", "m": 2, "n": 4, "units": 23, "sales": 17798.0}, {"region": "西南", "m": 3, "n": 5, "units": 42, "sales": 3138.0}]</script>
+<script src="reader.js"></script></body></html>

@@ -26,7 +26,11 @@ class EmbeddingClientManager:
 
     def init(self):
         """显式初始化客户端，避免模块导入时立即建立外部连接"""
-        self.client = HuggingFaceEndpointEmbeddings(model=self._get_url())
+        self.client = HuggingFaceEndpointEmbeddings(
+            model=self.config.model,
+            # LangChain 的 model 只接受仓库 ID；通过推理参数指定本地 TEI 地址。
+            model_kwargs={"model": self._get_url()},
+        )
 
 
 # 模块级单例，供整个项目复用同一套 Embedding 客户端管理器
